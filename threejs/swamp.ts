@@ -71,7 +71,15 @@ function rng(seed0: number) {
   return { rand, gauss }
 }
 
-// world point kinds (shader): 0 solid, 1 water surface, 2 reed (sways), 3 mist (drifts, not mirrored)
+/** lily pads (uniform array size) and marsh gas bubbles */
+const PADS = 28
+const BUBBLES = 8
+/** bubble spots in view of the slow dolly, on both sides of the boardwalk: x, z, phase, size */
+const BUB_SPOTS = [[-1.05, 2.6, 0.05, 1], [1.2, 3.4, 0.37, 0.9], [-1.5, 4.3, 0.61, 1], [-0.95, 5.2, 0.22, 1], [1.45, 6.1, 0.83, 1], [-1.3, 7.0, 0.48, 1.1], [1.0, 8.2, 0.71, 0.9], [-1.8, 9.4, 0.93, 1]]
+
+// world point kinds (shader): 0 solid, 1 water surface, 2 reed (sways), 3 mist (drifts, not mirrored),
+// 4 lily pad (floats with the water, not mirrored), 5 marsh gas bubble (prm = spot index, prm2 = ring angle or -1
+// for the dome before it bursts)
 function buildWorld(density: number) {
   const { rand, gauss } = rng(11)
   const pts: number[] = []
@@ -101,6 +109,39 @@ function buildWorld(density: number) {
   }
   const onDeck = (x: number, z: number) => Math.abs(x) < DECK_W && ((z / 0.24) % 1 + 1) % 1 < 0.84
 
+  // water lily pads (grążele) in clusters: round leaves with a notch that float on the water and hide the reflection
+  // under them. Kept off the line of sight from the camera to the leshy's reflection.
+  const pads: { x: number; z: number; r: number; notch: number }[] = []
+  for (let c = 0; pads.length < PADS; c++) {
+    const side = rand() < 0.6 ? -1 : 1
+    const cx = side * (0.95 + rand() * 3.0), cz = rand() * L
+    let dz = cz - LZ; dz -= Math.round(dz / L) * L
+    if (side < 0 && cx > -1.9 && dz > -7 && dz < 0.8) continue
+    const n = 3 + Math.floor(rand() * 4)
+    for (let i = 0; i < n && pads.length < PADS; i++) {
+      const x = cx + gauss() * 0.35, z = cz + gauss() * 0.45
+      if (Math.abs(x) < DECK_W + 0.25) continue
+      pads.push({ x, z: ((z % L) + L) % L, r: 0.13 + rand() * 0.17, notch: rand() * TAU })
+    }
+  }
+  const inPad = (x: number, z: number) => {
+    for (const p of pads) {
+      let dz = z - p.z; dz -= Math.round(dz / L) * L
+      const d = Math.hypot(x - p.x, dz)
+      if (d > p.r) continue
+      let da = Math.atan2(dz, x - p.x) - p.notch; da -= Math.round(da / TAU) * TAU
+      if (Math.abs(da) > 0.32) return p
+    }
+    return null
+  }
+  const padPoint = (x: number, z: number, p: { x: number; z: number; r: number }) => {
+    let dz = z - p.z; dz -= Math.round(dz / L) * L
+    const rim = Math.hypot(x - p.x, dz) / p.r
+    const vein = Math.abs(Math.sin(Math.atan2(dz, x - p.x) * 7)) < 0.12 ? 1.25 : 1
+    const k = (0.55 + 0.4 * Math.pow(rim, 6)) * vein * lit(x, 0)
+    push(x, 0.012 + 0.02 * Math.pow(rim, 8), z, 0.42 * k, 0.54 * k, 0.36 * k, 0.15, 4)
+  }
+
   // a surface point under the scanner: boardwalk plank, hummock or water
   const surfacePoint = (x: number, z: number, kMul: number) => {
     if (Math.abs(x) > 9) return
@@ -116,6 +157,8 @@ function buildWorld(density: number) {
       push(x, hy + rand() * 0.03, z, 0.55 * k, 0.56 * k, 0.4 * k, 0.8, 0)
       return
     }
+    const pad = inPad(x, z)
+    if (pad) { padPoint(x, z, pad); return }
     // water: weak, cold returns
     if (rand() < 0.45) return
     const k = 0.2 * lit(x, 0) * kMul
@@ -134,6 +177,19 @@ function buildWorld(density: number) {
     }
   }
   for (let i = 0; i < 26000; i++) surfacePoint(gauss() * 3.6, rand() * L, 0.75)
+  BUB_SPOTS.forEach(([bx, bz], i) => {
+    for (let j = 0; j < 220; j++) push(bx, 0.01, bz, 0.7, 0.78, 0.8, 0.1, 5, i, (j / 220) * TAU)
+    for (let j = 0; j < 24; j++) push(bx + gauss() * 0.02, 0.01 + rand() * 0.035, bz + gauss() * 0.02, 0.8, 0.86, 0.86, 0.1, 5, i, -1)
+  })
+  // the pads get a denser scan of their own so the leaves read as solid
+  for (const p of pads) {
+    const n = Math.round(p.r * p.r * 9000)
+    for (let i = 0; i < n; i++) {
+      const a = rand() * TAU, r = Math.sqrt(rand()) * p.r
+      const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r
+      if (inPad(x, z)) padPoint(x, z, p)
+    }
+  }
 
   // boardwalk posts and the side beams
   for (let pz = 0; pz < L; pz += 2) {
@@ -299,7 +355,7 @@ function buildWorld(density: number) {
       data[o + F] = e
     }
   }
-  return { data, count: n }
+  return { data, count: n, pads }
 }
 
 // the leshy, in local metres: feet on the boardwalk at the origin, facing the camera (-z).
@@ -331,7 +387,31 @@ function buildLeshy(density: number) {
     }
   }
   const per = (a: number[], b: number[]) => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
-  const limb = (a: number[], b: number[], r0: number, r1: number, perM: number, head = 0, lum = 1) => seg(a, b, r0, r1, per(a, b) * perM, head, lum)
+  const lerp3 = (a: number[], b: number[], t: number) => a.map((v, j) => v + (b[j] - v) * t)
+  // a limb: the strands, bark knots, short spurs of twigs and, below the thicker ones, hanging lichen
+  const limb = (a: number[], b: number[], r0: number, r1: number, perM: number, head = 0, lum = 1, extra = true) => {
+    const len = per(a, b)
+    seg(a, b, r0, r1, len * perM * 1.4, head, lum)
+    if (!extra || len < 0.25 || r0 < 0.02) return
+    const knots = Math.round(len * 3)
+    for (let k = 0; k < knots; k++) {
+      const c = lerp3(a, b, 0.15 + rand() * 0.7), rr = r0 * (0.8 + rand() * 0.5)
+      for (let i = 0; i < Math.round(70 * density); i++) push(c[0] + gauss() * rr * 0.6, c[1] + gauss() * rr * 0.4, c[2] + gauss() * rr * 0.6, rand() * 0.2, head, lum * 1.1)
+    }
+    const spurs = Math.round(len * 4)
+    for (let k = 0; k < spurs; k++) {
+      const p = lerp3(a, b, 0.2 + rand() * 0.75), l = 0.06 + rand() * 0.16
+      let dx = gauss(), dy = 0.3 + rand() * 0.7, dz = gauss() * 0.5
+      const n = Math.hypot(dx, dy, dz); dx /= n; dy /= n; dz /= n
+      seg(p, [p[0] + dx * l, p[1] + dy * l, p[2] + dz * l], 0.008, 0.003, 260 * l, head, lum * 0.9)
+    }
+    if (r0 < 0.03) return
+    const strands = Math.round(len * 3)
+    for (let k = 0; k < strands; k++) {
+      const p = lerp3(a, b, rand()), l = 0.12 + rand() * 0.3
+      seg(p, [p[0] + gauss() * 0.03, p[1] - l, p[2] + gauss() * 0.03], 0.012, 0.02, 320 * l, head, lum * 0.55)
+    }
+  }
 
   // legs: two root-like strands, splaying into tendrils on the boardwalk
   for (const s of [-1, 1]) {
@@ -411,8 +491,20 @@ function buildLeshy(density: number) {
     push(ex, ey, ez, 0, 1, 1, 1)
     for (let i = 0; i < 90; i++) push(ex + gauss() * 0.02, ey + gauss() * 0.012, ez + gauss() * 0.01, rand() * 0.3, 1, 0.6 + rand() * 0.4, 2)
   }
+  // spore emitters: copies of core points on the antlers, the arms and the legs (kind 3)
+  const nBody = pts.length / 8
+  for (let i = 0; i < nBody; i++) {
+    const o = i * 8, x = pts[o], y = pts[o + 1]
+    if (pts[o + 7] !== 0 || pts[o + 3] > 0.3) continue
+    const antler = y > NECK + 0.45, arm = Math.abs(x) > 0.34 && y < 2.4, leg = y < 1.3
+    if (!(antler || arm || leg) || rand() > (antler ? 0.14 : 0.07)) continue
+    pts.push(x, y, pts[o + 2], 0.1, rand(), pts[o + 5], 1, 3)
+  }
   return { data: new Float32Array(pts), count: pts.length / 8, neck: NECK }
 }
+
+/** caption dot spacing in caption-canvas px (the canvas is 1000 px wide = the stage width) */
+const CAP_STEP = 1.6
 
 // caption lines sampled into dots: target positions in stage-width units, centred, per line
 function buildCaptionDots() {
@@ -426,13 +518,13 @@ function buildCaptionDots() {
   const { rand, gauss } = rng(3)
   CAPTIONS.forEach(([text], li) => {
     ctx.clearRect(0, 0, W, cv.height)
-    let size = 52
-    ctx.font = `600 ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`
+    let size = 56
+    ctx.font = `700 ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`
     // always one row (studio rule): shrink until it fits 88% of the width
     const rows = [text]
     while (rows.some((r) => ctx.measureText(r).width > W * 0.88) && size > 20) {
       size -= 2
-      ctx.font = `600 ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`
+      ctx.font = `700 ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`
     }
     ctx.fillStyle = '#fff'
     ctx.textAlign = 'center'
@@ -440,18 +532,21 @@ function buildCaptionDots() {
     const lh = size * 1.25
     rows.forEach((r, i) => ctx.fillText(r, W / 2, cv.height / 2 + (i - (rows.length - 1) / 2) * lh))
     const img = ctx.getImageData(0, 0, W, cv.height).data
-    const STEP = 3
-    for (let y = 0; y < cv.height; y += STEP) {
-      for (let x = 0; x < W; x += STEP) {
-        const jx = x + Math.floor(rand() * STEP), jy = y + Math.floor(rand() * STEP)
+    // a dense grid of dots (every CAP_STEP canvas px, sized in the shader so neighbours just touch) plus emitters:
+    // copies of some dots that drift up out of the letters and fade
+    for (let y = 0; y < cv.height; y += CAP_STEP) {
+      for (let x = 0; x < W; x += CAP_STEP) {
+        const jx = Math.min(W - 1, Math.floor(x + rand() * CAP_STEP)), jy = Math.min(cv.height - 1, Math.floor(y + rand() * CAP_STEP))
         const a = img[(jy * W + jx) * 4 + 3]
-        if (a < 110) continue
+        if (a < 100) continue
         // target (u, v) in width units, v up; a scatter start below (rising out of the mist)
-        out.push((jx - W / 2) / W, -(jy - cv.height / 2) / W, li, rand(), gauss() * 0.22, -0.05 - Math.abs(gauss()) * 0.25)
+        const u = (jx - W / 2) / W, v = -(jy - cv.height / 2) / W
+        out.push(u, v, li, rand(), gauss() * 0.22, -0.05 - Math.abs(gauss()) * 0.25, 0)
+        if (rand() < 0.1) out.push(u, v, li, rand(), gauss() * 0.22, -0.05 - Math.abs(gauss()) * 0.25, 1)
       }
     }
   })
-  return { data: new Float32Array(out), count: out.length / 6 }
+  return { data: new Float32Array(out), count: out.length / 7 }
 }
 
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
@@ -511,6 +606,36 @@ const COMMON = `
   float underDeck(vec2 h) {
     return step(abs(h.x), ${(DECK_W + 0.06).toFixed(3)}) * step(fract(h.y / 0.24), 0.84);
   }
+  // lily pads (x, z, radius, notch angle) hide the reflection under them too
+  uniform vec4 uPad[${PADS}];
+  float underPad(vec2 h) {
+    for (int i = 0; i < ${PADS}; i++) {
+      vec4 p = uPad[i];
+      float dz = mod(h.y - p.y + uL * 0.5, uL) - uL * 0.5;
+      vec2 d = vec2(h.x - p.x, dz);
+      if (dot(d, d) > p.z * p.z) continue;
+      float da = atan(d.y, d.x) - p.w;
+      da -= TAU * floor(da / TAU + 0.5);
+      if (abs(da) > 0.32) return 1.0;
+    }
+    return 0.0;
+  }
+  // marsh gas: bubbles come up at fixed spots (x, z, phase 0..1, size), three times a loop each, and leave a small
+  // fast ring that dies within 2.5 s
+  uniform vec4 uBub[${BUBBLES}];
+  float bubbles(vec2 p) {
+    float sum = 0.0;
+    for (int i = 0; i < ${BUBBLES}; i++) {
+      vec4 b = uBub[i];
+      float age = fract(3.0 * uS / uT + b.z) * uT / 3.0;
+      if (age > 2.5) continue;
+      float dz = mod(p.y - b.y + uL * 0.5, uL) - uL * 0.5;
+      float r = length(vec2(p.x - b.x, dz));
+      float front = 0.22 * age;
+      sum += b.w * exp(-pow((r - front) / 0.08, 2.0)) * exp(-1.1 * age) * smoothstep(0.0, 0.08, age) * sin(26.0 * (r - front));
+    }
+    return sum;
+  }
 `
 
 export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParams, opts: { manual?: boolean } = {}): SwampEngine | null {
@@ -540,7 +665,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
         p.z += cos(TAU * 3.0 * uS / uT + aPrm * 5.0) * 0.03 * aPrm2;
       }
       float mistEdge = 1.0;
-      if (aKind > 2.5) {
+      if (aKind > 2.5 && aKind < 3.5) {
         if (uMirror > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = 0.0; vCol = vec3(0.0); return; }
         // layers drift at different speeds; a whole number of wraps per loop
         p.x = mod(p.x + aPrm * 18.0 * uS / uT + 9.0, 18.0) - 9.0;
@@ -550,13 +675,30 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
       }
       float zr0 = mod(p.z - uCamZ, uL);
       float bright = 1.0;
-      if (aKind > 0.5 && aKind < 1.5) {
+      if (aKind > 4.5) {
+        if (uMirror > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = 0.0; vCol = vec3(0.0); return; }
+        vec4 b = uBub[int(aPrm + 0.5)];
+        float age = fract(3.0 * uS / uT + b.z) * uT / 3.0;
+        if (aPrm2 < -0.5) {
+          // the dome swells for half a second, then bursts
+          bright = smoothstep(7.4, 7.9, age) * (1.0 - step(7.97, age)) * 2.2 * b.w;
+          p.y += 0.02 * smoothstep(7.4, 7.97, age);
+        } else {
+          // a soft band of dots, not a hard line: each dot has its own radius and the band thins as it spreads
+          float r = (0.03 + 0.17 * age) * (1.0 + 0.22 * sin(aPrm2 * 37.0) * sin(aPrm2 * 11.0));
+          p.x += cos(aPrm2) * r; p.z += sin(aPrm2) * r * 0.95;
+          p.y += 0.006 * sin(aPrm2 * 23.0 + age * 6.0);
+          bright = step(age, 2.0) * exp(-1.6 * age) * smoothstep(0.0, 0.06, age) * 0.9 * b.w * (0.5 + 0.5 * fract(aPrm2 * 7.31));
+        }
+      }
+      if ((aKind > 0.5 && aKind < 1.5) || (aKind > 3.5 && aKind < 4.5)) {
         if (uMirror > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = 0.0; vCol = vec3(0.0); return; }
         vec2 wp = vec2(p.x, p.z);
-        float w = dropWave(wp, uDrop0) + dropWave(wp, uDrop1);
+        float w = dropWave(wp, uDrop0) + dropWave(wp, uDrop1) + bubbles(wp) * uRipple;
         float a = ambient(wp) * uRipple;
         p.y += 0.05 * w + 0.012 * a;
-        bright = 0.8 + 0.25 * a + 2.4 * abs(w);
+        // pads ride the swell and only glint a little
+        bright = aKind > 3.5 ? 0.9 + 0.15 * a + 0.8 * abs(w) : 0.8 + 0.25 * a + 2.4 * abs(w);
       }
       float zr = zr0 + aEnd * aStreak * uStreak * 1.2 * smoothstep(0.5, 7.0, zr0);
       vec3 v = vec3(p.x - uCamX, p.y - uCamY, zr);
@@ -565,8 +707,8 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
         // the reflection: the same cloud mirrored in the water plane, darker, rippled where the eye ray meets the water
         v.y = -p.y - uCamY;
         vec2 h = waterHit(v);
-        if (underDeck(h) > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = 0.0; vCol = vec3(0.0); return; }
-        float w = dropWave(h, uDrop0) + dropWave(h, uDrop1);
+        if (underDeck(h) > 0.5 || underPad(h) > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = 0.0; vCol = vec3(0.0); return; }
+        float w = dropWave(h, uDrop0) + dropWave(h, uDrop1) + 0.6 * bubbles(h) * uRipple;
         float a = ambient(h) * uRipple;
         float depth = abs(p.y);
         v.x += (0.02 + 0.03 * depth) * a + w * (0.18 + 0.1 * depth);
@@ -583,7 +725,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
       vec4 pos = project(v);
       gl_Position = pos;
       float fog = exp(-zr0 / 15.0) * smoothstep(0.2, 1.4, zr0) * smoothstep(uL, uL - 7.0, zr0);
-      vA = fog * (1.0 + 0.9 * exp(-zr0 / 5.0)) * (1.0 - aEnd * 0.97) * mir * bright * mistEdge * (aKind > 2.5 ? uMist : 1.0);
+      vA = fog * (1.0 + 0.9 * exp(-zr0 / 5.0)) * (1.0 - aEnd * 0.97) * mir * bright * mistEdge * (aKind > 2.5 && aKind < 3.5 ? uMist : 1.0);
       vCol = aCol * (uMirror > 0.5 ? vec3(0.85, 0.95, 1.05) : vec3(1.0));
       float lum = max(aCol.r, max(aCol.g, aCol.b));
       gl_PointSize = uPts > 0.5 ? clamp(9.0 / pos.w, 1.0, 4.5) * (lum > 0.5 ? 1.6 : 1.0) : 1.0;
@@ -618,13 +760,16 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
       q += vec3(sin(TAU * uS / uT + ph * 3.0), 0.6 * sin(TAU * 2.0 * uS / uT + ph * 5.0) + 0.5 * cyc, cos(TAU * uS / uT + ph * 4.0)) * spread;
       // forming and dissolving: the loose edge goes first, the core last
       float f = clamp(uForm * 1.6 - fr * 0.22 - fract(aSeed * 13.0) * 0.35, 0.0, 1.0);
-      if (aKind > 0.5) f = uEyes;
+      if (aKind > 0.5 && aKind < 2.5) f = uEyes;
+      // spores: antlers and limbs shed dots that drift up and fade; four whole cycles a loop
+      float age = fract(4.0 * uS / uT + aSeed * 17.0);
+      if (aKind > 2.5) q += vec3(sin(ph * 5.0 + age * 3.0) * 0.12 * age, age * 0.7, cos(ph * 3.0 + age * 2.0) * 0.08 * age);
       q += (1.0 - f) * vec3(sin(ph * 11.0) * 2.4, fract(aSeed * 7.0) * 2.0 - 1.2, cos(ph * 5.0) * 1.2);
       vec3 w = vec3(q.x, uDeckY + q.y, uLZ + q.z);
       vec3 v = vec3(w.x - uCamX, -w.y - uCamY, mod(w.z - uCamZ + 2.0, uL) - 2.0);
       vec2 h = waterHit(v);
-      if (underDeck(h) > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = 0.0; vCol = vec3(0.0); vEye = 0.0; return; }
-      float wd = dropWave(h, uDrop0) + dropWave(h, uDrop1);
+      if (underDeck(h) > 0.5 || underPad(h) > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = 0.0; vCol = vec3(0.0); vEye = 0.0; return; }
+      float wd = dropWave(h, uDrop0) + dropWave(h, uDrop1) + 0.6 * bubbles(h) * uRipple;
       float a = ambient(h) * uRipple;
       float depth = w.y;
       v.x += (0.02 + 0.03 * depth) * a + wd * (0.18 + 0.1 * depth);
@@ -635,7 +780,11 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
       float fog = exp(-v.z / 15.0) * smoothstep(0.2, 1.4, v.z);
       float broken = (0.62 - 0.35 * min(1.0, abs(wd) * 1.5)) * (1.0 - 0.15 * a);
       vEye = aKind;
-      if (aKind > 0.5) {
+      if (aKind > 2.5) {
+        vCol = vec3(0.7, 0.76, 0.68) * vec3(0.85, 0.95, 1.05);
+        vA = uSpirit * f * pow(sin(3.14159 * age), 1.5) * broken * fog * 1.5;
+        gl_PointSize = clamp(10.0 / pos.w, 1.0, 2.5);
+      } else if (aKind > 0.5) {
         // ember eyes: slow breathing heat, no flashes
         float heat = uEyes * uHeat * (0.85 + 0.15 * sin(TAU * 3.0 * uS / uT + aSeed));
         vCol = aKind < 1.5 ? vec3(1.0, 0.48, 0.16) : vec3(0.95, 0.26, 0.04);
@@ -645,8 +794,8 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
         float edge = 1.0 - 0.7 * smoothstep(0.3, 2.2, fr);
         // bark and branch colour of the dead trees, through the cold tint of the water
         vCol = mix(vec3(0.66, 0.66, 0.6), vec3(0.5, 0.56, 0.56), smoothstep(0.2, 1.5, fr)) * vec3(0.85, 0.95, 1.05);
-        vA = uSpirit * aLum * edge * f * f * broken * fog * 0.62;
-        gl_PointSize = clamp(9.0 / pos.w, 1.0, 3.0);
+        vA = uSpirit * aLum * edge * f * f * broken * fog * 1.45;
+        gl_PointSize = clamp(11.0 / pos.w, 1.1, 3.2);
       }
     }`
   const leshyFs = `
@@ -661,8 +810,8 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
     }`
 
   const capVs = `
-    attribute vec2 aUV; attribute float aLine; attribute float aSeed; attribute vec2 aFrom;
-    uniform vec3 uLine; uniform float uAspect, uS, uT, uY;
+    attribute vec2 aUV; attribute float aLine; attribute float aSeed; attribute vec2 aFrom; attribute float aEmit;
+    uniform vec3 uLine; uniform float uAspect, uS, uT, uY, uPx;
     varying float vA;
     const float TAU = 6.2831853;
     void main() {
@@ -670,10 +819,19 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
       // each dot gathers from the mist below at its own pace and leaves the same way
       float g = clamp(f * 1.5 - aSeed * 0.5, 0.0, 1.0);
       g = g * g * (3.0 - 2.0 * g);
-      vec2 p = aUV + (1.0 - g) * aFrom + vec2(sin(TAU * 4.0 * uS / uT + aSeed * 40.0), cos(TAU * 3.0 * uS / uT + aSeed * 30.0)) * 0.0012;
+      vec2 p = aUV + (1.0 - g) * aFrom + vec2(sin(TAU * 4.0 * uS / uT + aSeed * 40.0), cos(TAU * 3.0 * uS / uT + aSeed * 30.0)) * 0.0006;
+      float a = g;
+      float size = ${(CAP_STEP * 1.35).toFixed(2)} * uPx;
+      if (aEmit > 0.5) {
+        // spores leave the letters: up and a little sideways, fading; 12 whole cycles a loop (2 s each)
+        float age = fract(12.0 * uS / uT + aSeed * 9.0);
+        p += vec2(sin(aSeed * 50.0 + age * 4.0) * 0.012 * age, 0.05 * age);
+        a = g * pow(1.0 - age, 1.3) * smoothstep(0.0, 0.08, age) * 1.1;
+        size *= 0.8;
+      }
       gl_Position = vec4(p.x * 2.0, (p.y + uY) * 2.0 * uAspect, 0.0, 1.0);
-      vA = g * (f > 0.001 ? 1.0 : 0.0);
-      gl_PointSize = 2.6;
+      vA = a * (f > 0.001 ? 1.0 : 0.0);
+      gl_PointSize = max(1.5, size);
     }`
   const capFs = `
     precision highp float;
@@ -695,6 +853,8 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
     uS: { value: 0 }, uT: { value: T }, uL: { value: L }, uCamZ: { value: 0 }, uCamX: { value: 0 }, uCamY: { value: 1 },
     uPitch: { value: 0 }, uYaw: { value: 0 }, uAspect: { value: 9 / 16 }, uF: { value: 1 / Math.tan((70 * Math.PI / 180) / 2) },
     uRipple: { value: 1 }, uDrop0: { value: drop0 }, uDrop1: { value: drop1 }, uStreak: { value: 1 }, uMist: { value: 1 }, uTwist: { value: 0.3 },
+    uPad: { value: Array.from({ length: PADS }, (_, i) => { const p = world.pads[i]; return p ? new Vector4(p.x, p.z, p.r, p.notch) : new Vector4(0, 0, 0, 0) }) },
+    uBub: { value: BUB_SPOTS.map(([x, z, ph, a]) => new Vector4(x, z, ph, a * 0.6)) },
   }
   const additive = (m: RawShaderMaterial) => {
     m.blending = CustomBlending; m.blendEquation = AddEquation; m.blendSrc = OneFactor; m.blendDst = OneFactor
@@ -759,16 +919,17 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
   let capMat: RawShaderMaterial | null = null
   if (caps) {
     const cg = new BufferGeometry()
-    const buf = new InterleavedBuffer(caps.data, 6)
+    const buf = new InterleavedBuffer(caps.data, 7)
     cg.setAttribute('aUV', new InterleavedBufferAttribute(buf, 2, 0))
     cg.setAttribute('aLine', new InterleavedBufferAttribute(buf, 1, 2))
     cg.setAttribute('aSeed', new InterleavedBufferAttribute(buf, 1, 3))
     cg.setAttribute('aFrom', new InterleavedBufferAttribute(buf, 2, 4))
+    cg.setAttribute('aEmit', new InterleavedBufferAttribute(buf, 1, 6))
     cg.setDrawRange(0, caps.count)
     geos.push(cg)
     capMat = additive(new RawShaderMaterial({
       vertexShader: capVs, fragmentShader: capFs, transparent: true, depthTest: false, depthWrite: false,
-      uniforms: { uLine: { value: [0, 0, 0] }, uAspect: { value: 9 / 16 }, uS: { value: 0 }, uT: { value: T }, uY: { value: 0.62 }, uGain: { value: 1.7 } },
+      uniforms: { uLine: { value: [0, 0, 0] }, uAspect: { value: 9 / 16 }, uS: { value: 0 }, uT: { value: T }, uY: { value: 0.62 }, uPx: { value: 1 }, uGain: { value: 0.95 } },
     }))
     mats.push(capMat)
     const cp = new Points(cg, capMat)
@@ -825,6 +986,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
     if (capMat) {
       capMat.uniforms.uLine.value = p.caption === 'dots' ? cf : [0, 0, 0]
       capMat.uniforms.uAspect.value = canvas.width / Math.max(1, canvas.height)
+      capMat.uniforms.uPx.value = canvas.width / 1000
       capMat.uniforms.uS.value = s
     }
     if (onCaption) onCaption(cf)
