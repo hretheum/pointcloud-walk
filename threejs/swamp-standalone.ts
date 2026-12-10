@@ -13,6 +13,8 @@ const LABELS: Record<string, string> = {
   twist: 'Wir w odbiciu',
   spirit: 'Jasność leszego',
   heat: 'Żar oczu',
+  life: 'Życie leszego',
+  wind: 'Wiatr',
   veg: 'Grążele (ilość)',
   leaf: 'Wielkość liści',
   bloom: 'Kwiaty grzybienia',
@@ -24,9 +26,9 @@ const LABELS: Record<string, string> = {
 
 /** the knobs in sections (collapsible, open by default) */
 const GROUPS: [string, (keyof typeof SWAMP_RANGES)[]][] = [
-  ['Ruch i światło', ['tempo', 'streak', 'light']],
+  ['Ruch i światło', ['tempo', 'streak', 'light', 'wind']],
   ['Woda i mgła', ['mist', 'ripple', 'twist']],
-  ['Leszy', ['spirit', 'heat']],
+  ['Leszy', ['spirit', 'heat', 'life']],
   ['Roślinność', ['veg', 'leaf', 'bloom', 'duckweed', 'strands', 'sway', 'seed']],
 ]
 

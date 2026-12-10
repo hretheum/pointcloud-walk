@@ -576,12 +576,17 @@ function buildVeg(v: VegParams, density: number) {
 }
 
 // the leshy, in local metres: feet on the boardwalk at the origin, facing the camera (-z).
-// per point: x, y, z, fray (0 core .. 3 loose mist), seed, head (rotates with the head), lum, kind (0 body, 1 eye core, 2 eye glow)
+// per point: x, y, z, fray (0 core .. 3 loose mist), seed, head (rotates with the head), lum, kind (0 body, 1 eye core,
+// 2 eye glow, 3 spore), part (LESHY_PART: what moves it), flex (0..1: twigs and lichen that flutter in the wind)
+const LESHY_F = 10
+const LESHY_PART = { leg: 0, root: 1, torso: 2, armL: 3, armR: 4, head: 5, antler: 6, mist: 7 } as const
 function buildLeshy(density: number) {
   const { rand, gauss } = rng(5)
   const pts: number[] = []
+  let part: number = LESHY_PART.torso
+  let flex = 0
   const push = (x: number, y: number, z: number, fray: number, head: number, lum: number, kind = 0) => {
-    pts.push(x, y, z, fray, rand(), head, lum, kind)
+    pts.push(x, y, z, fray, rand(), head, lum, kind, part, flex)
   }
   const NECK = 2.62
   // a limb as a bundle of twisted strands between two points
@@ -620,26 +625,33 @@ function buildLeshy(density: number) {
       const p = lerp3(a, b, 0.2 + rand() * 0.75), l = 0.06 + rand() * 0.16
       let dx = gauss(), dy = 0.3 + rand() * 0.7, dz = gauss() * 0.5
       const n = Math.hypot(dx, dy, dz); dx /= n; dy /= n; dz /= n
+      flex = 0.6
       seg(p, [p[0] + dx * l, p[1] + dy * l, p[2] + dz * l], 0.008, 0.003, 260 * l, head, lum * 0.9)
+      flex = 0
     }
     if (r0 < 0.03) return
     const strands = Math.round(len * 3)
     for (let k = 0; k < strands; k++) {
       const p = lerp3(a, b, rand()), l = 0.12 + rand() * 0.3
+      flex = 1
       seg(p, [p[0] + gauss() * 0.03, p[1] - l, p[2] + gauss() * 0.03], 0.012, 0.02, 320 * l, head, lum * 0.55)
+      flex = 0
     }
   }
 
   // legs: two root-like strands, splaying into tendrils on the boardwalk
   for (const s of [-1, 1]) {
+    part = LESHY_PART.leg
     limb([s * 0.16, 0, 0.02], [s * 0.13, 0.62, -0.03], 0.07, 0.08, 1500)
     limb([s * 0.13, 0.62, -0.03], [s * 0.11, 1.32, 0], 0.08, 0.1, 1500)
+    part = LESHY_PART.root
     for (let r = 0; r < 4; r++) {
       const a = (r / 4 - 0.4) * 2.2 + (s > 0 ? 0 : Math.PI)
       limb([s * 0.16, 0.02, 0.02], [s * 0.16 + Math.cos(a) * 0.45, 0.0, 0.02 + Math.sin(a) * 0.35], 0.03, 0.01, 520)
     }
   }
   // torso: a gaunt bundle of branches, hips to shoulders, a hollow chest of ribs
+  part = LESHY_PART.torso
   for (let i = 0; i < 7; i++) {
     const ox = (i - 3) * 0.055, oz = gauss() * 0.04
     limb([ox * 0.9, 1.3, oz], [ox * 1.6 + gauss() * 0.02, 2.42, oz - 0.02], 0.035, 0.045, 1300)
@@ -651,6 +663,7 @@ function buildLeshy(density: number) {
   limb([-0.3, 2.44, 0], [0.3, 2.44, 0], 0.04, 0.04, 1500) // shoulders
   limb([0, 2.4, 0], [0, NECK, -0.02], 0.05, 0.045, 1600) // neck
   // head: a narrow knot of bark, longer than wide, leaning forward a little
+  part = LESHY_PART.head
   {
     const n = Math.round(1600 * density)
     for (let i = 0; i < n; i++) {
@@ -661,10 +674,13 @@ function buildLeshy(density: number) {
       push((u / l) * 0.12 * rr, NECK + 0.24 + (v / l) * 0.24 * rr, -0.02 + (w / l) * 0.09 * rr, fray, 1, 0.55)
     }
     // a long jaw of twigs hanging below the face, like a beard of roots
+    flex = 0.7
     for (let j = 0; j < 7; j++) limb([(j - 3) * 0.025, NECK + 0.08, -0.1], [(j - 3) * 0.04 + gauss() * 0.02, NECK - 0.28 - rand() * 0.2, -0.12], 0.008, 0.004, 400, 1, 0.8)
+    flex = 0
   }
   // arms: too long, hanging past the knees, with twig fingers
   for (const s of [-1, 1]) {
+    part = s < 0 ? LESHY_PART.armL : LESHY_PART.armR
     const sh = [s * 0.3, 2.42, 0], el = [s * 0.6, 1.7, 0.02], wr = [s * 0.62, 0.95, -0.06]
     limb(sh, el, 0.05, 0.04, 1300)
     limb(el, wr, 0.04, 0.03, 1300)
@@ -674,6 +690,7 @@ function buildLeshy(density: number) {
     }
   }
   // antlers: a curved main beam each side with upward tines, and twigs on the tines; wide and tall
+  part = LESHY_PART.antler
   for (const sd of [-1, 1]) {
     const beam = [[sd * 0.08, NECK + 0.42, -0.02], [sd * 0.36, NECK + 0.72, 0.0], [sd * 0.74, NECK + 1.05, 0.04], [sd * 0.98, NECK + 1.5, 0.02], [sd * 0.92, NECK + 1.86, 0.0]]
     for (let i = 0; i < beam.length - 1; i++) {
@@ -688,12 +705,15 @@ function buildLeshy(density: number) {
         limb(p, tip, 0.018, 0.008, 1100, 1, 0.95)
         if (rand() < 0.7) {
           const q = p.map((v, j) => v + (tip[j] - v) * (0.5 + rand() * 0.2))
+          flex = 0.5
           limb(q, [q[0] + sd * (0.12 + rand() * 0.1), q[1] + 0.14 + rand() * 0.1, q[2]], 0.01, 0.005, 900, 1, 0.9)
+          flex = 0
         }
       }
     }
   }
   // loose mist around him: points that belong to the figure but drift far out (high fray)
+  part = LESHY_PART.mist
   {
     const n = Math.round(9000 * density)
     for (let i = 0; i < n; i++) {
@@ -703,21 +723,22 @@ function buildLeshy(density: number) {
     }
   }
   // the eyes: a hot core each and a glow of small embers around it
+  part = LESHY_PART.head
   for (const s of [-1, 1]) {
     const ex = s * 0.07, ey = NECK + 0.27, ez = -0.13
     push(ex, ey, ez, 0, 1, 1, 1)
     for (let i = 0; i < 90; i++) push(ex + gauss() * 0.02, ey + gauss() * 0.012, ez + gauss() * 0.01, rand() * 0.3, 1, 0.6 + rand() * 0.4, 2)
   }
   // spore emitters: copies of core points on the antlers, the arms and the legs (kind 3)
-  const nBody = pts.length / 8
+  const nBody = pts.length / LESHY_F
   for (let i = 0; i < nBody; i++) {
-    const o = i * 8, x = pts[o], y = pts[o + 1]
+    const o = i * LESHY_F, x = pts[o], y = pts[o + 1]
     if (pts[o + 7] !== 0 || pts[o + 3] > 0.3) continue
     const antler = y > NECK + 0.45, arm = Math.abs(x) > 0.34 && y < 2.4, leg = y < 1.3
     if (!(antler || arm || leg) || rand() > (antler ? 0.14 : 0.07)) continue
-    pts.push(x, y, pts[o + 2], 0.1, rand(), pts[o + 5], 1, 3)
+    pts.push(x, y, pts[o + 2], 0.1, rand(), pts[o + 5], 1, 3, pts[o + 8], 0)
   }
-  return { data: new Float32Array(pts), count: pts.length / 8, neck: NECK }
+  return { data: new Float32Array(pts), count: pts.length / LESHY_F, neck: NECK }
 }
 
 /** caption dot spacing in caption-canvas px (the canvas is 1000 px wide = the stage width) */
@@ -835,6 +856,13 @@ const COMMON = `
     return texture2D(uVeg, uv).r;
   }
   float hash12(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+  // one wind for the whole swamp: a steady breath plus two gusts a loop whose front travels along the boardwalk,
+  // so the reeds bend and then the leshy, with the same front (sideways, +x)
+  uniform float uWind;
+  float wind(float z) {
+    float g = 0.5 + 0.5 * sin(TAU * 2.0 * uS / uT - z * 0.4);
+    return uWind * (0.3 + 0.12 * sin(TAU * 3.0 * uS / uT + z * 0.2) + 0.9 * g * g * g);
+  }
   // marsh gas: bubbles come up at fixed spots (x, z, phase 0..1, size), three times a loop each, and leave a small
   // fast ring that dies within 2.5 s
   uniform vec4 uBub[${BUBBLES}];
@@ -876,7 +904,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
     void main() {
       vec3 p = aPos;
       if (aKind > 1.5 && aKind < 2.5) {
-        p.x += sin(TAU * 2.0 * uS / uT + aPrm * 6.0 + p.z * 0.3) * 0.07 * aPrm2;
+        p.x += sin(TAU * 2.0 * uS / uT + aPrm * 6.0 + p.z * 0.3) * 0.05 * aPrm2 + 0.14 * wind(p.z) * aPrm2;
         p.z += cos(TAU * 3.0 * uS / uT + aPrm * 5.0) * 0.03 * aPrm2;
       }
       float mistEdge = 1.0;
@@ -958,16 +986,61 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
 
   const leshyVs = `
     attribute vec3 aPos; attribute float aFray; attribute float aSeed; attribute float aHead; attribute float aLum; attribute float aKind;
-    uniform float uLZ, uDeckY, uForm, uEyes, uHead, uNeck, uSpirit, uHeat;
+    attribute float aPart; attribute float aFlex;
+    uniform float uLZ, uDeckY, uForm, uEyes, uHead, uNeck, uSpirit, uHeat, uLife, uLook;
     varying vec3 vCol; varying float vA; varying float vEye;
     ${COMMON}
+    vec2 rot2(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
     void main() {
       vec3 q = aPos;
+      float y0 = aPos.y;
+      float t1 = TAU * uS / uT;
+      // the wind where he stands, reaching higher parts a moment later
+      float wnd = wind(uLZ - y0 * 0.5);
+      int part = int(aPart + 0.5);
+      // life and wind: every amplitude is small and slow, feet and roots stay glued to the planks
+      if (part == ${LESHY_PART.root}) {
+        // root tendrils creep and grip the boards, once a loop
+        q.x += 0.008 * uLife * sin(t1 + aSeed * 6.0) * min(1.0, abs(q.x) * 3.0);
+      }
+      // breathing, about 6 s a breath: the chest widens, the shoulders and all above lift a little
+      float br = sin(4.0 * t1);
+      if (part == ${LESHY_PART.torso} && y0 > 1.6) q.xz *= 1.0 + 0.016 * br * uLife * smoothstep(1.6, 2.1, y0);
+      q.y += 0.009 * br * uLife * smoothstep(1.9, 2.42, y0);
+      // the arms hang from the shoulders and swing with the wind and the breath; the fingers curl and loosen
+      if (part == ${LESHY_PART.armL} || part == ${LESHY_PART.armR}) {
+        float side = part == ${LESHY_PART.armL} ? -1.0 : 1.0;
+        vec3 sh = vec3(side * 0.3, 2.42, 0.0);
+        float reach = clamp((2.42 - y0) / 1.9, 0.0, 1.0);
+        float swing = 0.05 * wnd * reach + 0.025 * uLife * sin(2.0 * t1 + side) * reach;
+        q.xy = sh.xy + rot2(q.xy - sh.xy, swing);
+        q.yz = sh.yz + rot2(q.yz - sh.yz, 0.035 * uLife * sin(3.0 * t1 + side * 1.7) * reach);
+        if (y0 < 0.95) q.z += 0.02 * uLife * sin(2.0 * t1 + side * 2.0) * (0.95 - y0) * 2.5;
+      }
+      // antlers bend with the wind, the tips most (∝ distance²) and a beat later
+      if (part == ${LESHY_PART.antler}) {
+        float d = max(0.0, y0 - uNeck - 0.42);
+        q.x += (0.045 * wind(uLZ - 1.5 - d) + 0.01 * uLife * sin(2.0 * t1 + d)) * d * d;
+      }
+      // lichen and fine twigs flutter, fast and small
+      q.x += aFlex * (0.012 * sin(24.0 * t1 + aSeed * 40.0) + 0.02 * wnd);
+      q.z += aFlex * 0.008 * cos(19.0 * t1 + aSeed * 31.0);
       if (aHead > 0.5) {
+        // the head: the slow raise from the keys, plus following the camera and small moves of attention
         vec3 d = q - vec3(0.0, uNeck, 0.0);
-        float c = cos(uHead), s = sin(uHead);
+        d.xz = rot2(d.xz, uLook * uLife + 0.02 * uLife * sin(5.0 * t1 + 0.4));
+        float c = cos(uHead + 0.015 * uLife * sin(7.0 * t1)), s = sin(uHead + 0.015 * uLife * sin(7.0 * t1));
         q = vec3(0.0, uNeck, 0.0) + vec3(d.x, d.y * c - d.z * s, d.y * s + d.z * c);
       }
+      // weight from one leg to the other: the hips shift, the body above answers the other way
+      float ws = sin(t1 + 0.7);
+      q.x += 0.025 * ws * uLife * smoothstep(0.0, 1.3, y0);
+      if (y0 > 1.3) q.xy = vec2(0.0, 1.3) + rot2(q.xy - vec2(0.0, 1.3), 0.02 * ws * uLife);
+      // in a strong gust the whole figure leans a little, pivoting on the feet
+      q.xy = rot2(q.xy, -0.014 * wnd);
+      // a start when the drop breaks the water (18.7 s)
+      float jolt = exp(-pow((uS - 18.85) / 0.08, 2.0));
+      q.x += 0.02 * uLife * jolt * smoothstep(0.3, 2.0, y0);
       float ph = aSeed * TAU;
       float fr = aFray;
       // edges fray into the mist and gather again: integer cycles per loop
@@ -979,7 +1052,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
       if (aKind > 0.5 && aKind < 2.5) f = uEyes;
       // spores: antlers and limbs shed dots that drift up and fade; four whole cycles a loop
       float age = fract(4.0 * uS / uT + aSeed * 17.0);
-      if (aKind > 2.5) q += vec3(sin(ph * 5.0 + age * 3.0) * 0.12 * age, age * 0.7, cos(ph * 3.0 + age * 2.0) * 0.08 * age);
+      if (aKind > 2.5) q += vec3(sin(ph * 5.0 + age * 3.0) * 0.12 * age + 0.35 * wnd * age, age * 0.7, cos(ph * 3.0 + age * 2.0) * 0.08 * age);
       q += (1.0 - f) * vec3(sin(ph * 11.0) * 2.4, fract(aSeed * 7.0) * 2.0 - 1.2, cos(ph * 5.0) * 1.2);
       vec3 w = vec3(q.x, uDeckY + q.y, uLZ + q.z);
       vec3 v = vec3(w.x - uCamX, -w.y - uCamY, mod(w.z - uCamZ + 2.0, uL) - 2.0);
@@ -1002,7 +1075,9 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
         gl_PointSize = clamp(10.0 / pos.w, 1.0, 2.5);
       } else if (aKind > 0.5) {
         // ember eyes: slow breathing heat, no flashes
-        float heat = uEyes * uHeat * (0.85 + 0.15 * sin(TAU * 3.0 * uS / uT + aSeed));
+        // two blinks a loop: the ember dims like a coal in a draught, never in the hook (first 3 s)
+        float blink = 1.0 - 0.7 * min(1.0, uLife) * (exp(-pow((uS - 9.3) / 0.11, 2.0)) + exp(-pow((uS - 15.8) / 0.11, 2.0)));
+        float heat = uEyes * uHeat * blink * (0.85 + 0.15 * sin(TAU * 3.0 * uS / uT + aSeed));
         vCol = aKind < 1.5 ? vec3(1.0, 0.48, 0.16) : vec3(0.95, 0.26, 0.04);
         vA = heat * broken * 1.6 * (aKind < 1.5 ? 1.25 : aLum * 0.8);
         gl_PointSize = aKind < 1.5 ? clamp(80.0 / pos.w, 5.0, 18.0) : clamp(20.0 / pos.w, 1.5, 4.0);
@@ -1117,7 +1192,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
     uS: { value: 0 }, uT: { value: T }, uL: { value: L }, uCamZ: { value: 0 }, uCamX: { value: 0 }, uCamY: { value: 1 },
     uPitch: { value: 0 }, uYaw: { value: 0 }, uAspect: { value: 9 / 16 }, uF: { value: 1 / Math.tan((70 * Math.PI / 180) / 2) },
     uRipple: { value: 1 }, uDrop0: { value: drop0 }, uDrop1: { value: drop1 }, uStreak: { value: 1 }, uMist: { value: 1 }, uTwist: { value: 0.3 },
-    uVeg: { value: vegTex }, uDeck: { value: deckTex },
+    uVeg: { value: vegTex }, uDeck: { value: deckTex }, uWind: { value: 1 },
     uBub: { value: BUB_SPOTS.map(([x, z, ph, a]) => new Vector4(x, z, ph, a * 0.6)) },
   }
   const additive = (m: RawShaderMaterial) => {
@@ -1193,19 +1268,21 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
 
   const lg = new BufferGeometry()
   {
-    const buf = new InterleavedBuffer(leshy.data, 8)
+    const buf = new InterleavedBuffer(leshy.data, LESHY_F)
     lg.setAttribute('aPos', new InterleavedBufferAttribute(buf, 3, 0))
     lg.setAttribute('aFray', new InterleavedBufferAttribute(buf, 1, 3))
     lg.setAttribute('aSeed', new InterleavedBufferAttribute(buf, 1, 4))
     lg.setAttribute('aHead', new InterleavedBufferAttribute(buf, 1, 5))
     lg.setAttribute('aLum', new InterleavedBufferAttribute(buf, 1, 6))
     lg.setAttribute('aKind', new InterleavedBufferAttribute(buf, 1, 7))
+    lg.setAttribute('aPart', new InterleavedBufferAttribute(buf, 1, 8))
+    lg.setAttribute('aFlex', new InterleavedBufferAttribute(buf, 1, 9))
     lg.setDrawRange(0, leshy.count)
     geos.push(lg)
   }
   const leshyMat = mat(leshyVs, leshyFs, {
     uLZ: { value: 0 }, uDeckY: { value: DECK_Y }, uForm: { value: 1 }, uEyes: { value: 1 }, uHead: { value: 0 }, uNeck: { value: leshy.neck },
-    uSpirit: { value: 1 }, uHeat: { value: 1 }, uGain: { value: 1 },
+    uSpirit: { value: 1 }, uHeat: { value: 1 }, uGain: { value: 1 }, uLife: { value: 1 }, uLook: { value: 0 },
   })
   mats.push(leshyMat)
   const leshyPts = new Points(lg, leshyMat)
@@ -1281,6 +1358,10 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
     leshyMat.uniforms.uHead.value = keyed(HEAD_KEYS, s)[0]
     leshyMat.uniforms.uSpirit.value = p.spirit
     leshyMat.uniforms.uHeat.value = p.heat
+    leshyMat.uniforms.uLife.value = p.life
+    // he follows the camera with his head, a few degrees at most
+    leshyMat.uniforms.uLook.value = Math.max(-0.12, Math.min(0.12, Math.atan2(camX, Math.max(0.5, rel)) * 0.6))
+    shared.uWind.value = p.wind
     leshyMat.uniforms.uGain.value = p.light
     const cf = captionForm(s)
     if (capMat) {
