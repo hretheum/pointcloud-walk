@@ -22,6 +22,14 @@ const LABELS: Record<string, string> = {
   seed: 'Wariant roślinności',
 }
 
+/** the knobs in sections (collapsible, open by default) */
+const GROUPS: [string, (keyof typeof SWAMP_RANGES)[]][] = [
+  ['Ruch i światło', ['tempo', 'streak', 'light']],
+  ['Woda i mgła', ['mist', 'ripple', 'twist']],
+  ['Leszy', ['spirit', 'heat']],
+  ['Roślinność', ['veg', 'leaf', 'bloom', 'duckweed', 'strands', 'sway', 'seed']],
+]
+
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = Object.assign(document.createElement(tag), props)
   e.append(...kids)
@@ -72,20 +80,32 @@ export function startSwamp(): void {
     history.replaceState(null, '', location.pathname + (s ? `?${s}` : ''))
     sync()
   }
-  for (const k of Object.keys(SWAMP_RANGES) as (keyof typeof SWAMP_RANGES)[]) {
-    const r = SWAMP_RANGES[k]
-    const id = `k-${k}`
-    const out = el('output')
-    const input = el('input', { id, type: 'range', min: String(r.min), max: String(r.max), step: String(r.step) })
-    input.addEventListener('input', () => { p = { ...p, [k]: Number(input.value) }; change() })
-    controls.push(() => { input.value = String(p[k]); out.textContent = String(p[k]) })
-    panel.append(el('div', { className: 'knob' }, el('label', { htmlFor: id, textContent: `${LABELS[k]} (${k})` }), out, input))
+  const section = (title: string) => {
+    const body = el('div')
+    const d = el('details', { open: true }, el('summary', { textContent: title }), body)
+    panel.append(d)
+    return body
+  }
+  const placed = new Set(GROUPS.flatMap(([, ks]) => ks))
+  const extra = (Object.keys(SWAMP_RANGES) as (keyof typeof SWAMP_RANGES)[]).filter((k) => !placed.has(k))
+  const groups: [string, (keyof typeof SWAMP_RANGES)[]][] = extra.length ? [...GROUPS, ['Inne', extra]] : GROUPS
+  for (const [title, keys] of groups) {
+    const box = section(title)
+    for (const k of keys) {
+      const r = SWAMP_RANGES[k]
+      const id = `k-${k}`
+      const out = el('output')
+      const input = el('input', { id, type: 'range', min: String(r.min), max: String(r.max), step: String(r.step) })
+      input.addEventListener('input', () => { p = { ...p, [k]: Number(input.value) }; change() })
+      controls.push(() => { input.value = String(p[k]); out.textContent = String(p[k]) })
+      box.append(el('div', { className: 'knob' }, el('label', { htmlFor: id, textContent: `${LABELS[k]} (${k})` }), out, input))
+    }
   }
   const sel = el('select', { id: 'k-caption' })
   for (const [v, t] of [['dots', 'z kropek'], ['plain', 'zwykły tekst'], ['off', 'bez napisów']]) sel.append(el('option', { value: v, textContent: t }))
   sel.addEventListener('change', () => { p = { ...p, caption: sel.value as SwampParams['caption'] }; change() })
   controls.push(() => (sel.value = p.caption))
-  panel.append(el('div', { className: 'knob' }, el('label', { htmlFor: 'k-caption', textContent: 'Napis (caption)' }), sel))
+  section('Napisy').append(el('div', { className: 'knob' }, el('label', { htmlFor: 'k-caption', textContent: 'Napis (caption)' }), sel))
   const pause = el('button', { type: 'button' })
   const paint = () => { pause.textContent = paused ? 'Odtwórz' : 'Pauza'; pause.setAttribute('aria-pressed', String(paused)) }
   pause.addEventListener('click', () => { paused = !paused; engine.setPaused(paused); paint() })
@@ -102,7 +122,7 @@ export function startSwamp(): void {
   paintFrame()
   const reset = el('button', { type: 'button', textContent: 'Domyślne' })
   reset.addEventListener('click', () => { p = { ...SWAMP_DEFAULTS }; change() })
-  panel.append(el('div', { className: 'actions' }, pause, frameBtn, reset))
+  section('Odtwarzanie i kadr').append(el('div', { className: 'actions' }, pause, frameBtn, reset))
   paint()
   sync()
 }
