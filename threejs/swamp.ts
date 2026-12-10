@@ -445,7 +445,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
 
   const capVs = `
     attribute vec2 aUV; attribute float aLine; attribute float aSeed; attribute vec2 aFrom; attribute float aEmit;
-    uniform vec3 uLine; uniform float uCropX, uCropY, uS, uT, uY, uPx;
+    uniform vec3 uLine; uniform float uCropX, uCropY, uS, uT, uY, uPx, uShadow;
     varying float vA;
     const float TAU = 6.2831853;
     void main() {
@@ -455,7 +455,8 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
       g = g * g * (3.0 - 2.0 * g);
       vec2 p = aUV + (1.0 - g) * aFrom + vec2(sin(TAU * 4.0 * uS / uT + aSeed * 40.0), cos(TAU * 3.0 * uS / uT + aSeed * 30.0)) * 0.0006;
       float a = g;
-      float size = ${(CAP_STEP * 1.35).toFixed(2)} * uPx;
+      // the shadow pass draws the same dots much larger and dark, so the letters sit on a soft dark halo
+      float size = ${(CAP_STEP * 1.6).toFixed(2)} * uPx * (1.0 + 3.5 * uShadow);
       if (aEmit > 0.5) {
         // spores leave the letters: up and a little sideways, fading; 12 whole cycles a loop (2 s each)
         float age = fract(12.0 * uS / uT + aSeed * 9.0);
@@ -467,6 +468,13 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
       gl_Position = vec4(p.x * 2.0 * uCropX, (p.y + uY) * 2.0 * uCropY, 0.0, 1.0);
       vA = a * (f > 0.001 ? 1.0 : 0.0);
       gl_PointSize = max(1.5, size);
+    }`
+  const capShadowFs = `
+    precision highp float;
+    varying float vA;
+    void main() {
+      float m = smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5));
+      gl_FragColor = vec4(0.0, 0.0, 0.0, vA * m * 0.3);
     }`
   const capFs = `
     precision highp float;
@@ -650,14 +658,22 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
     cg.setAttribute('aEmit', new InterleavedBufferAttribute(buf, 1, 6))
     cg.setDrawRange(0, caps.count)
     geos.push(cg)
+    const capU = { uLine: { value: [0, 0, 0] }, uCropX: { value: 1 }, uCropY: { value: 9 / 16 }, uS: { value: 0 }, uT: { value: T }, uY: { value: 0.62 }, uPx: { value: 1 }, uGain: { value: 2.3 } }
+    // a dark halo under the letters (normal blending darkens the scene), then the bright dots on top
+    const shadowMat = new RawShaderMaterial({
+      vertexShader: capVs, fragmentShader: capShadowFs, transparent: true, depthTest: false, depthWrite: false,
+      uniforms: { ...capU, uShadow: { value: 1 } },
+    })
     capMat = additive(new RawShaderMaterial({
       vertexShader: capVs, fragmentShader: capFs, transparent: true, depthTest: false, depthWrite: false,
-      uniforms: { uLine: { value: [0, 0, 0] }, uCropX: { value: 1 }, uCropY: { value: 9 / 16 }, uS: { value: 0 }, uT: { value: T }, uY: { value: 0.62 }, uPx: { value: 1 }, uGain: { value: 1.7 } },
+      uniforms: { ...capU, uShadow: { value: 0 } },
     }))
-    mats.push(capMat)
-    const cp = new Points(cg, capMat)
-    cp.frustumCulled = false; cp.renderOrder = order++
-    scene.add(cp)
+    mats.push(shadowMat, capMat)
+    for (const m of [shadowMat, capMat]) {
+      const cp = new Points(cg, m)
+      cp.frustumCulled = false; cp.renderOrder = order++
+      scene.add(cp)
+    }
   }
 
   /** caption visibility 0..1 per line at loop time s (gather 0.9 s, hold, dissolve 0.9 s) */
