@@ -87,10 +87,13 @@ export function startSwamp(): void {
   })
   if (manual) return
 
-  // hide or show the knobs panel; the choice is kept in the address (?knobs=0)
+  // hide or show the knobs panel; the choice is kept in the address (?knobs=0 / ?knobs=1). A page can start with the
+  // panel hidden (<body data-knobs="hidden">, the Experiments post); the lab page starts with it shown.
   const knobs = document.getElementById('knobs')
   if (knobs) {
-    if (q.get('knobs') === '0') document.body.classList.add('noknobs')
+    const hiddenByDefault = document.body.dataset.knobs === 'hidden'
+    const kq = q.get('knobs')
+    if (kq === '0' || (kq !== '1' && hiddenByDefault)) document.body.classList.add('noknobs')
     const toggle = el('button', { type: 'button', id: 'knobsToggle' })
     toggle.setAttribute('aria-controls', 'knobs')
     const paintKnobs = () => {
@@ -101,7 +104,9 @@ export function startSwamp(): void {
     toggle.addEventListener('click', () => {
       document.body.classList.toggle('noknobs')
       const u = new URLSearchParams(location.search)
-      if (document.body.classList.contains('noknobs')) u.set('knobs', '0'); else u.delete('knobs')
+      // only a choice that differs from the page's default goes into the address
+      const hidden = document.body.classList.contains('noknobs')
+      if (hidden === hiddenByDefault) u.delete('knobs'); else u.set('knobs', hidden ? '0' : '1')
       const qs = u.toString()
       history.replaceState(null, '', location.pathname + (qs ? `?${qs}` : ''))
       paintKnobs()
