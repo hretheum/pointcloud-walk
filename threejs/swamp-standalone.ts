@@ -1,0 +1,87 @@
+// Page of the single-file swamp prototype: a 9:16 stage that fits the window, a caption (dots drawn by the engine,
+// or plain text), and the knobs (Polish labels, values in the address). ?bare=1 shows only the stage (for frame
+// capture); ?capture=1 does not run the clock and exposes window.__swamp.renderAt(t) for deterministic frames.
+import { mountSwamp, CAPTIONS } from './swamp'
+import { SWAMP_DEFAULTS, SWAMP_RANGES, parseSwamp, swampQuery, type SwampParams } from './swamp-params'
+
+const LABELS: Record<string, string> = {
+  tempo: 'Tempo pętli',
+  streak: 'Smugi',
+  light: 'Światło',
+  mist: 'Mgła',
+  ripple: 'Zmarszczki na wodzie',
+  twist: 'Wir w odbiciu',
+  spirit: 'Jasność leszego',
+  heat: 'Żar oczu',
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
+  const e = Object.assign(document.createElement(tag), props)
+  e.append(...kids)
+  return e
+}
+
+export function startSwamp(): void {
+  const q = new URLSearchParams(location.search)
+  const bare = q.get('bare') === '1'
+  const manual = q.get('capture') === '1'
+  if (bare) document.body.classList.add('bare')
+  const stage = document.getElementById('stage') as HTMLDivElement
+  const panel = document.getElementById('panel') as HTMLDivElement
+  const canvas = el('canvas')
+  canvas.setAttribute('role', 'img')
+  canvas.setAttribute('aria-label', 'Nocne bagno z punktów; leszy stoi na kładce tylko w odbiciu w wodzie')
+  stage.append(canvas)
+  const plain = el('div', { className: 'plaincap' })
+  plain.setAttribute('aria-live', 'off')
+  stage.append(plain)
+
+  let p: SwampParams = parseSwamp(q)
+  const engine = mountSwamp(canvas, () => p, { manual })
+  if (!engine) {
+    stage.append(el('p', { className: 'nogl', textContent: 'Ta przeglądarka nie ma WebGL, więc scena się tu nie narysuje.' }))
+    return
+  }
+  ;(window as unknown as { __swamp: unknown }).__swamp = engine
+  // the plain caption follows the same timing as the dots
+  ;(engine as unknown as { onCaption(f: (form: number[]) => void): void }).onCaption((form) => {
+    if (p.caption !== 'plain') { plain.style.opacity = '0'; return }
+    let best = -1, v = 0
+    form.forEach((f, i) => { if (f > v) { v = f; best = i } })
+    if (best >= 0) plain.textContent = CAPTIONS[best][0]
+    plain.style.opacity = String(v)
+  })
+  if (manual) return
+
+  let paused = matchMedia('(prefers-reduced-motion: reduce)').matches
+  engine.setPaused(paused)
+  const controls: (() => void)[] = []
+  const sync = () => controls.forEach((f) => f())
+  const change = () => {
+    const s = swampQuery(p, new URLSearchParams(location.search))
+    history.replaceState(null, '', location.pathname + (s ? `?${s}` : ''))
+    sync()
+  }
+  for (const k of Object.keys(SWAMP_RANGES) as (keyof typeof SWAMP_RANGES)[]) {
+    const r = SWAMP_RANGES[k]
+    const id = `k-${k}`
+    const out = el('output')
+    const input = el('input', { id, type: 'range', min: String(r.min), max: String(r.max), step: String(r.step) })
+    input.addEventListener('input', () => { p = { ...p, [k]: Number(input.value) }; change() })
+    controls.push(() => { input.value = String(p[k]); out.textContent = String(p[k]) })
+    panel.append(el('div', { className: 'knob' }, el('label', { htmlFor: id, textContent: `${LABELS[k]} (${k})` }), out, input))
+  }
+  const sel = el('select', { id: 'k-caption' })
+  for (const [v, t] of [['dots', 'z kropek'], ['plain', 'zwykły tekst'], ['off', 'bez napisów']]) sel.append(el('option', { value: v, textContent: t }))
+  sel.addEventListener('change', () => { p = { ...p, caption: sel.value as SwampParams['caption'] }; change() })
+  controls.push(() => (sel.value = p.caption))
+  panel.append(el('div', { className: 'knob' }, el('label', { htmlFor: 'k-caption', textContent: 'Napis (caption)' }), sel))
+  const pause = el('button', { type: 'button' })
+  const paint = () => { pause.textContent = paused ? 'Odtwórz' : 'Pauza'; pause.setAttribute('aria-pressed', String(paused)) }
+  pause.addEventListener('click', () => { paused = !paused; engine.setPaused(paused); paint() })
+  const reset = el('button', { type: 'button', textContent: 'Domyślne' })
+  reset.addEventListener('click', () => { p = { ...SWAMP_DEFAULTS }; change() })
+  panel.append(el('div', { className: 'actions' }, pause, reset))
+  paint()
+  sync()
+}
