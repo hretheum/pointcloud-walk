@@ -1170,7 +1170,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
     void main() {
       vec2 d = gl_PointCoord - 0.5;
       float m = smoothstep(0.5, 0.1, length(d));
-      gl_FragColor = vec4(vec3(0.86, 0.88, 0.84) * vA * m * uGain, 1.0);
+      gl_FragColor = vec4(vec3(0.95, 0.96, 0.93) * vA * m * uGain, 1.0);
     }`
 
   const density = pickDensity()
@@ -1302,7 +1302,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
     geos.push(cg)
     capMat = additive(new RawShaderMaterial({
       vertexShader: capVs, fragmentShader: capFs, transparent: true, depthTest: false, depthWrite: false,
-      uniforms: { uLine: { value: [0, 0, 0] }, uCropX: { value: 1 }, uCropY: { value: 9 / 16 }, uS: { value: 0 }, uT: { value: T }, uY: { value: 0.62 }, uPx: { value: 1 }, uGain: { value: 0.95 } },
+      uniforms: { uLine: { value: [0, 0, 0] }, uCropX: { value: 1 }, uCropY: { value: 9 / 16 }, uS: { value: 0 }, uT: { value: T }, uY: { value: 0.62 }, uPx: { value: 1 }, uGain: { value: 1.7 } },
     }))
     mats.push(capMat)
     const cp = new Points(cg, capMat)
