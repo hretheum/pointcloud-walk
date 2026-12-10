@@ -71,6 +71,28 @@ export function startSwamp(): void {
   })
   if (manual) return
 
+  // hide or show the knobs panel; the choice is kept in the address (?knobs=0)
+  const knobs = document.getElementById('knobs')
+  if (knobs) {
+    if (q.get('knobs') === '0') document.body.classList.add('noknobs')
+    const toggle = el('button', { type: 'button', id: 'knobsToggle' })
+    toggle.setAttribute('aria-controls', 'knobs')
+    const paintKnobs = () => {
+      const hidden = document.body.classList.contains('noknobs')
+      toggle.textContent = hidden ? 'Pokaż suwaki' : 'Ukryj suwaki'
+      toggle.setAttribute('aria-expanded', String(!hidden))
+    }
+    toggle.addEventListener('click', () => {
+      document.body.classList.toggle('noknobs')
+      const u = new URLSearchParams(location.search)
+      if (document.body.classList.contains('noknobs')) u.set('knobs', '0'); else u.delete('knobs')
+      const qs = u.toString()
+      history.replaceState(null, '', location.pathname + (qs ? `?${qs}` : ''))
+      paintKnobs()
+    })
+    paintKnobs()
+    document.body.append(toggle)
+  }
   let paused = matchMedia('(prefers-reduced-motion: reduce)').matches
   engine.setPaused(paused)
   const controls: (() => void)[] = []

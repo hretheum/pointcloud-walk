@@ -129,11 +129,15 @@ p,ul,ol{margin:0}
 li{margin:.2em 0}
 .lines li span{display:block;color:#c3c6c0;font-size:.9em}
 #knobs{position:fixed;z-index:2;top:16px;right:16px;bottom:16px;width:min(20rem,calc(100vw - 32px));overflow-y:auto;overscroll-behavior:contain;background:var(--apla);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);border-radius:6px;padding:8px 16px 16px}
+#knobs{padding-top:56px}
+#knobsToggle{position:fixed;z-index:3;top:24px;right:24px;background:rgba(5,5,6,.6);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+body.noknobs #knobs{display:none}
+body.noknobs main{padding-bottom:16px}
 #panel{display:grid;gap:4px}
 #panel details{border-bottom:1px solid rgba(242,242,242,.18);padding:4px 0 10px}
 #panel summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font:600 .78rem/1.3 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase}
 #panel details>div{display:grid;gap:12px}
-@media (max-width:899px){#knobs{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:45vh}main{padding-bottom:calc(45vh + 24px)}}
+@media (max-width:899px){#knobs{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:45vh}#knobsToggle{top:auto;bottom:calc(45vh + 16px);right:16px}body.noknobs #knobsToggle{bottom:16px}main{padding-bottom:calc(45vh + 24px)}}
 .knob{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center}
 .knob input[type=range],.knob select{grid-column:1 / -1}
 .knob input[type=range]{width:100%;min-height:40px}
@@ -144,7 +148,7 @@ button{min-height:44px;padding:0 16px;font:inherit;color:var(--ink);background:t
 button[aria-pressed=true]{background:var(--ink);color:#000}
 code{font:.85em ui-monospace,monospace;background:rgba(26,26,26,.8);padding:1px 4px;border-radius:3px}
 small{color:#b4b7b1}
-body.bare main,body.bare #knobs{display:none}
+body.bare main,body.bare #knobs,body.bare #knobsToggle{display:none}
 `
 
 function bundleSwamp() {
@@ -195,7 +199,7 @@ export function renderSwamp() {
 </ol>
 </section>
 <section>
-<p><b>Pokrętła są w adresie</b> (panel po prawej): każde ustawienie zapisuje się w URL, więc skopiowany link otwiera tę samą wersję. <code>?bare=1</code> pokazuje sam kadr, <code>?frame=0</code> chowa ramkę 9:16.</p>
+<p><b>Pokrętła są w adresie</b> (panel po prawej): każde ustawienie zapisuje się w URL, więc skopiowany link otwiera tę samą wersję. <code>?bare=1</code> pokazuje sam kadr, <code>?frame=0</code> chowa ramkę 9:16, <code>?knobs=0</code> otwiera stronę z ukrytym panelem.</p>
 <p><small>Prototyp z serii „Every dot is code”, na bazie Parku (pointcloud-walk, MIT).</small></p>
 </section>
 </main>
