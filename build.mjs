@@ -121,6 +121,7 @@ canvas{display:block;width:100%;height:100%}
 #frame{position:absolute;top:50%;left:50%;height:min(100cqh,calc(100cqw * 16 / 9));aspect-ratio:9/16;transform:translate(-50%,-50%);outline:1px solid rgba(242,242,242,.3);pointer-events:none;container-type:inline-size}
 body.noframe #frame,body.bare #frame{outline:none}
 .plaincap{position:absolute;left:6%;right:6%;top:14%;text-align:center;font:700 clamp(12px,4.6cqw,30px)/1.25 system-ui,sans-serif;color:#dfe2dc;opacity:0;pointer-events:none;text-shadow:0 0 8px #000}
+body.safe-reels .plaincap{left:10%;right:16%;top:19%}
 .nogl{position:absolute;inset:auto 16px 16px;margin:0}
 main{position:relative;z-index:1;width:min(100%,30rem);padding:16px;display:grid;gap:12px;align-content:start}
 main>section{background:var(--apla);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);padding:14px 16px;border-radius:6px;display:grid;gap:12px}
@@ -207,7 +208,7 @@ export function renderSwamp() {
 </ol>
 </section>
 <section>
-<p><b>Pokrętła są w adresie</b> (panel po prawej): każde ustawienie zapisuje się w URL, więc skopiowany link otwiera tę samą wersję. <code>?bare=1</code> pokazuje sam kadr, <code>?frame=1</code> pokazuje ramkę 9:16, <code>?knobs=1</code> otwiera stronę z widocznym panelem, <code>?place=N</code> to miejsce na kładce (domyślnie 826; „Inne miejsce” losuje nowe), <code>?travel=0</code> wyłącza podróż (nowe miejsce w każdym przelocie).</p>
+<p><b>Pokrętła są w adresie</b> (panel po prawej): każde ustawienie zapisuje się w URL, więc skopiowany link otwiera tę samą wersję. <code>?bare=1</code> pokazuje sam kadr, <code>?frame=1</code> pokazuje ramkę 9:16, <code>?knobs=1</code> otwiera stronę z widocznym panelem, <code>?place=N</code> to miejsce na kładce (domyślnie 826; „Inne miejsce” losuje nowe), <code>?travel=0</code> wyłącza podróż (nowe miejsce w każdym przelocie), <code>?safe=reels</code> przenosi napisy do bezpiecznej strefy pionowego wideo (Reels, Shorts, TikTok).</p>
 <p><small>Prototyp z serii „Every dot is code”, na bazie Parku (pointcloud-walk, MIT).</small></p>
 </section>
 </main>

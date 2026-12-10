@@ -37,7 +37,16 @@ export interface SwampEngine {
 const CAP_STEP = 1.6
 
 // caption lines sampled into dots: target positions in stage-width units, centred, per line
-function buildCaptionDots() {
+/** caption placement: the web page (centred near the top of the 9:16 frame) or the vertical-video safe zone
+ * (Instagram Reels, YouTube Shorts, TikTok at 1080x1920: UI covers the top ~14%, the bottom ~35% and the right ~12%) */
+export const CAPTION_LAYOUTS = {
+  web: { fit: 0.88, size: 56, x: 0, y: 0.62 },
+  // centre at 21% of the frame height, text within 10%..84% of the width (left of the action buttons)
+  reels: { fit: 0.74, size: 60, x: -0.03, y: 0.516 },
+} as const
+export type CaptionLayout = keyof typeof CAPTION_LAYOUTS
+
+function buildCaptionDots(fit: number, startSize: number) {
   if (typeof document === 'undefined') return null
   const W = 1000
   const cv = document.createElement('canvas')
@@ -48,11 +57,11 @@ function buildCaptionDots() {
   const { rand, gauss } = rng(3)
   CAPTIONS.forEach(([text], li) => {
     ctx.clearRect(0, 0, W, cv.height)
-    let size = 56
+    let size = startSize
     ctx.font = `700 ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`
-    // always one row (studio rule): shrink until it fits 88% of the width
+    // always one row (studio rule): shrink until it fits the layout's share of the width
     const rows = [text]
-    while (rows.some((r) => ctx.measureText(r).width > W * 0.88) && size > 20) {
+    while (rows.some((r) => ctx.measureText(r).width > W * fit) && size > 20) {
       size -= 2
       ctx.font = `700 ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`
     }
@@ -184,6 +193,8 @@ export interface SwampOptions {
   workerSource?: string
   /** called whenever the place changes */
   onPlace?: (place: number) => void
+  /** caption placement: 'web' (default) or 'reels' (inside the vertical-video safe zone) */
+  safe?: CaptionLayout
 }
 
 export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParams, opts: SwampOptions = {}): SwampEngine | null {
@@ -445,7 +456,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
 
   const capVs = `
     attribute vec2 aUV; attribute float aLine; attribute float aSeed; attribute vec2 aFrom; attribute float aEmit;
-    uniform vec3 uLine; uniform float uCropX, uCropY, uS, uT, uY, uPx, uShadow;
+    uniform vec3 uLine; uniform float uCropX, uCropY, uS, uT, uX, uY, uPx, uShadow;
     varying float vA;
     const float TAU = 6.2831853;
     void main() {
@@ -465,7 +476,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
         size *= 0.8;
       }
       // caption units are widths of the 9:16 frame in the middle of the window (the MP4 crop)
-      gl_Position = vec4(p.x * 2.0 * uCropX, (p.y + uY) * 2.0 * uCropY, 0.0, 1.0);
+      gl_Position = vec4((p.x + uX) * 2.0 * uCropX, (p.y + uY) * 2.0 * uCropY, 0.0, 1.0);
       vA = a * (f > 0.001 ? 1.0 : 0.0);
       gl_PointSize = max(1.5, size);
     }`
@@ -499,7 +510,8 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
   deckTex.magFilter = NearestFilter; deckTex.minFilter = NearestFilter; deckTex.generateMipmaps = false
   deckTex.needsUpdate = true
   const leshy = buildLeshy(Math.max(0.7, density))
-  const caps = buildCaptionDots()
+  const capLayout = CAPTION_LAYOUTS[opts.safe ?? 'web'] ?? CAPTION_LAYOUTS.web
+  const caps = buildCaptionDots(capLayout.fit, capLayout.size)
 
   const drop0 = new Vector4(), drop1 = new Vector4()
   const shared: Record<string, { value: unknown }> = {
@@ -658,7 +670,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
     cg.setAttribute('aEmit', new InterleavedBufferAttribute(buf, 1, 6))
     cg.setDrawRange(0, caps.count)
     geos.push(cg)
-    const capU = { uLine: { value: [0, 0, 0] }, uCropX: { value: 1 }, uCropY: { value: 9 / 16 }, uS: { value: 0 }, uT: { value: T }, uY: { value: 0.62 }, uPx: { value: 1 }, uGain: { value: 2.3 } }
+    const capU = { uLine: { value: [0, 0, 0] }, uCropX: { value: 1 }, uCropY: { value: 9 / 16 }, uS: { value: 0 }, uT: { value: T }, uX: { value: capLayout.x }, uY: { value: capLayout.y }, uPx: { value: 1 }, uGain: { value: 2.3 } }
     // a dark halo under the letters (normal blending darkens the scene), then the bright dots on top
     const shadowMat = new RawShaderMaterial({
       vertexShader: capVs, fragmentShader: capShadowFs, transparent: true, depthTest: false, depthWrite: false,

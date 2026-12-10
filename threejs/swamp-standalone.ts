@@ -58,6 +58,9 @@ export function startSwamp(): void {
   const bare = q.get('bare') === '1'
   const manual = q.get('capture') === '1'
   if (bare) document.body.classList.add('bare')
+  // ?safe=reels moves the captions into the safe zone of vertical video (Reels, Shorts, TikTok); web is the default
+  const safe = q.get('safe') === 'reels' ? 'reels' : 'web'
+  if (safe === 'reels') document.body.classList.add('safe-reels')
   const stage = document.getElementById('stage') as HTMLDivElement
   const panel = document.getElementById('panel') as HTMLDivElement
   const canvas = el('canvas')
@@ -89,7 +92,7 @@ export function startSwamp(): void {
   }
   const showPlace = (pl: number) => { placeOut.textContent = String(pl); if (!manual) setAddr('place', String(pl)) }
   const workerSource = document.getElementById('swamp-worker')?.textContent ?? undefined
-  const engine = mountSwamp(canvas, () => p, { manual, place: startPlace, travel, workerSource, onPlace: showPlace })
+  const engine = mountSwamp(canvas, () => p, { manual, place: startPlace, travel, workerSource, onPlace: showPlace, safe })
   if (!engine) {
     stage.append(el('p', { className: 'nogl', textContent: W.noGl }))
     return
