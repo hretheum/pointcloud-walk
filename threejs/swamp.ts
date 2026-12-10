@@ -9,7 +9,7 @@
 import {
   WebGLRenderer, Scene, Camera, Points, LineSegments, BufferGeometry, InterleavedBuffer, InterleavedBufferAttribute,
   RawShaderMaterial, Vector4, CustomBlending, AddEquation, OneFactor, DoubleSide, DataTexture, RGBAFormat, UnsignedByteType,
-  LinearFilter,
+  LinearFilter, NearestFilter,
 } from 'three'
 import { pickDensity } from './alley'
 import type { SwampParams } from './swamp-params'
@@ -107,17 +107,40 @@ function buildWorld(density: number) {
     }
     return best
   }
-  const onDeck = (x: number, z: number) => Math.abs(x) < DECK_W && ((z / 0.24) % 1 + 1) % 1 < 0.84
+  const deck = buildDeck(DECK_SEED)
+  // a point on a plank: colour from the plank's state, grain along its length, moss near edges and gaps, glints when wet
+  const plankPoint = (p: Plank, x: number, z: number, kMul: number, st0 = 0.6) => {
+    const st = DECK_STATES[p.state]
+    if (st.keep < 1 && rand() > st.keep) return
+    const t = (z - p.z0) / (p.z1 - p.z0)
+    const grain = 0.5 + 0.5 * Math.sin(t * TAU * st.rings + Math.sin(x * 3.1 + p.ph * 5) * 1.6 + Math.sin(x * 17 + p.ph * 2) * 0.25)
+    const edge = Math.min(t, 1 - t) * (p.z1 - p.z0)
+    const end = Math.min(x - p.xl, p.xr - x)
+    const patch = 0.5 + 0.5 * Math.sin(x * 6.3 + p.ph * 9) * Math.sin(z * 23 + p.ph * 4)
+    const moss = Math.min(1, st.moss + 0.55 * Math.exp(-edge / 0.025) + 0.4 * Math.exp(-end / 0.08)) * patch
+    const y = DECK_Y + p.dy + p.roll * x + rand() * 0.008 - (p.state === 3 ? rand() * 0.012 : 0)
+    // each plank has its own tone; worn edges catch the light, so the gaps read as dark lines between planks
+    const k = 0.62 * lit(x, DECK_Y) * kMul * (1 + st.grain * (grain - 0.5)) * p.tone * (edge < 0.014 ? 1.35 : 1)
+    if (rand() < moss) {
+      // moss is its own colour, a little raised and denser
+      const km = k * (0.75 + rand() * 0.3)
+      push(x, y + 0.004 + rand() * 0.012, z, 0.36 * km, 0.56 * km, 0.26 * km, st0, 0)
+      return
+    }
+    if (st.glint > 0 && rand() < st.glint) {
+      push(x, y, z, 0.95 * k * 1.5, 0.95 * k * 1.5, 0.9 * k * 1.5, st0, 0)
+      return
+    }
+    push(x, y, z, st.col[0] * k, st.col[1] * k, st.col[2] * k, st0, 0)
+  }
 
   // a surface point under the scanner: boardwalk plank, hummock or water
   const surfacePoint = (x: number, z: number, kMul: number) => {
     if (Math.abs(x) > 9) return
-    if (onDeck(x, z)) {
-      const k = 0.62 * lit(x, DECK_Y) * kMul
-      push(x, DECK_Y + rand() * 0.01, z, 0.82 * k, 0.78 * k, 0.68 * k, 0.6, 0)
-      return
-    }
-    if (Math.abs(x) < DECK_W + 0.05) return // gaps between planks: nothing comes back
+    const p = deck.at(x, z)
+    if (p) { plankPoint(p, x, z, kMul * 0.6, 0.3); return }
+    // gaps between planks: nothing comes back; a missing plank shows the water
+    if (Math.abs(x) < DECK_W + 0.05 && !deck.holeAt(z)) return
     const hy = humAt(x, z)
     if (hy > 0) {
       const k = 0.4 * lit(x, hy) * kMul
@@ -142,6 +165,25 @@ function buildWorld(density: number) {
     }
   }
   for (let i = 0; i < 26000; i++) surfacePoint(gauss() * 3.6, rand() * L, 0.75)
+  // every plank gets a dense scan of its own (texture, moss, knots) and its two faces, 3 cm thick, chipped like the top
+  for (const p of deck.planks) {
+    if (p.missing) continue
+    const n = Math.round((p.xr - p.xl) * (p.z1 - p.z0) * 1100)
+    for (let i = 0; i < n; i++) {
+      const x = p.xl - 0.05 + rand() * (p.xr - p.xl + 0.1), z = p.z0 + rand() * (p.z1 - p.z0)
+      if (deck.at(x, z) === p) plankPoint(p, x, z, 1.0, 0.08)
+    }
+    for (const face of [0, 1]) {
+      for (let i = 0; i < Math.round((p.xr - p.xl) * 70); i++) {
+        const x = p.xl + rand() * (p.xr - p.xl)
+        const bite = deck.bite(p, x, face)
+        const z = face ? p.z1 - bite : p.z0 + bite
+        const y = DECK_Y + p.dy + p.roll * x - rand() * 0.03
+        const k = 0.3 * lit(x, y) * DECK_STATES[p.state].face
+        push(x, y, z, 0.62 * k, 0.56 * k, 0.46 * k, 0.15, 0)
+      }
+    }
+  }
   BUB_SPOTS.forEach(([bx, bz], i) => {
     for (let j = 0; j < 220; j++) push(bx, 0.01, bz, 0.7, 0.78, 0.8, 0.1, 5, i, (j / 220) * TAU)
     for (let j = 0; j < 24; j++) push(bx + gauss() * 0.02, 0.01 + rand() * 0.035, bz + gauss() * 0.02, 0.8, 0.86, 0.86, 0.1, 5, i, -1)
@@ -177,9 +219,12 @@ function buildWorld(density: number) {
   // reflection hangs from
   for (let i = 0; i < 16000; i++) {
     const sd = rand() < 0.5 ? -1 : 1, sx = sd * (DECK_W + 0.04)
-    const y = Math.pow(rand(), 0.8) * DECK_Y
+    const y = Math.pow(rand(), 0.8) * DECK_Y, z = rand() * L
     const k = (0.16 + 0.22 * (y / DECK_Y)) * lit(sx, y) * (((y / 0.11) % 1) < 0.85 ? 1 : 0.35)
-    push(sx + gauss() * 0.005, y, rand() * L, 0.62 * k, 0.58 * k, 0.5 * k, 0.15, 0)
+    // moss climbs the side boards from the waterline, in patches
+    const mossy = y < 0.05 + 0.14 * (0.5 + 0.5 * Math.sin(z * 2.3 + sd) * Math.sin(z * 7.1)) && rand() < 0.8
+    if (mossy) push(sx + sd * rand() * 0.01, y, z, 0.34 * k * 1.3, 0.54 * k * 1.3, 0.25 * k * 1.3, 0.15, 0)
+    else push(sx + gauss() * 0.005, y, z, 0.62 * k, 0.58 * k, 0.5 * k, 0.15, 0)
   }
   for (let i = 0; i < 9000; i++) {
     const sx = (rand() < 0.5 ? -1 : 1) * (DECK_W + 0.07 + Math.abs(gauss()) * 0.03)
@@ -310,7 +355,89 @@ function buildWorld(density: number) {
       data[o + F] = e
     }
   }
-  return { data, count: n }
+  return { data, count: n, deckMask: deck.mask }
+}
+
+/** the boardwalk seed (a knob later; see the randomness recommendation in the handoff note) */
+const DECK_SEED = 23
+/** deck cover mask: x -DECK_X..DECK_X at 1 cm, z 0..L in 2048 rows (1.5 cm; 2048 is the safe texture size on phones) */
+const DECK_X = 0.8
+const DECK_MW = 160
+const DECK_MH = 2048
+interface Plank {
+  z0: number; z1: number; xl: number; xr: number; dy: number; roll: number; state: number; ph: number
+  missing: boolean; brokeL: boolean; brokeR: boolean; knots: { x: number; z: number; r: number }[]; tone: number
+}
+// plank states: base colour, grain contrast, grain rings across the width, moss share, glint share (wet), share of
+// points kept (rot crumbles), brightness of the cut faces
+const DECK_STATES = [
+  { name: 'fresh', col: [0.9, 0.8, 0.62], grain: 0.5, rings: 7, moss: 0.02, glint: 0, keep: 1, face: 1.1 },
+  { name: 'weathered', col: [0.74, 0.74, 0.7], grain: 0.3, rings: 11, moss: 0.06, glint: 0, keep: 1, face: 0.9 },
+  { name: 'wet', col: [0.5, 0.46, 0.4], grain: 0.25, rings: 9, moss: 0.08, glint: 0.06, keep: 1, face: 0.7 },
+  { name: 'rotten', col: [0.52, 0.4, 0.3], grain: 0.15, rings: 5, moss: 0.15, glint: 0, keep: 0.55, face: 0.6 },
+  { name: 'mossy', col: [0.62, 0.6, 0.5], grain: 0.2, rings: 8, moss: 0.5, glint: 0.02, keep: 1, face: 0.8 },
+]
+
+// the boardwalk plank by plank: widths, gaps, a little height and roll, a state each, chipped edges, knot holes,
+// a broken end or a missing plank here and there; the leshy's planks stay whole and level
+function buildDeck(seed: number) {
+  const { rand, gauss } = rng(seed)
+  const planks: Plank[] = []
+  let z = 0
+  while (z < L) {
+    const w = 0.18 + rand() * 0.12, gap = 0.015 + rand() * 0.035
+    planks.push({ z0: z, z1: z + w, xl: 0, xr: 0, dy: 0, roll: 0, state: 1, ph: rand(), missing: false, brokeL: false, brokeR: false, knots: [], tone: 0.55 + rand() * 0.9 })
+    z += w + gap
+  }
+  const sc = L / z
+  const wrapDz = (d: number) => d - Math.round(d / L) * L
+  for (const p of planks) {
+    p.z0 *= sc; p.z1 *= sc
+    const near = Math.abs(wrapDz((p.z0 + p.z1) / 2 - LZ)) < 0.8
+    const r = rand()
+    p.state = near ? (r < 0.5 ? 1 : 4) : r < 0.15 ? 0 : r < 0.5 ? 1 : r < 0.7 ? 2 : r < 0.82 ? 3 : 4
+    p.missing = !near && rand() < 0.035
+    const broke = !near && !p.missing && rand() < (p.state === 3 ? 0.3 : 0.07)
+    p.brokeL = broke && rand() < 0.5; p.brokeR = broke && !p.brokeL
+    p.xl = -DECK_W + gauss() * 0.02 + (p.brokeL ? 0.15 + rand() * 0.3 : 0)
+    p.xr = DECK_W + gauss() * 0.02 - (p.brokeR ? 0.15 + rand() * 0.3 : 0)
+    p.dy = near ? 0 : gauss() * 0.01
+    p.roll = near ? 0 : gauss() * 0.012
+    const nk = rand() < 0.45 ? 1 + (rand() < 0.35 ? 1 : 0) + (p.state === 3 ? 1 : 0) : 0
+    for (let k = 0; k < nk && !near; k++) {
+      p.knots.push({ x: p.xl + 0.08 + rand() * (p.xr - p.xl - 0.16), z: p.z0 + (0.3 + rand() * 0.4) * (p.z1 - p.z0), r: 0.012 + rand() * (p.state === 3 ? 0.04 : 0.022) })
+    }
+  }
+  // how far a chip bites into the plank edge at x (face 0 = near edge z0, 1 = far edge z1)
+  const bite = (p: Plank, x: number, face: number) => {
+    const s = Math.sin(x * 23 + p.ph * 6 + face * 2) * 0.5 + Math.sin(x * 61 + p.ph * 3 + face) * 0.5
+    return Math.max(0, s - 0.5) * (p.state === 3 ? 0.09 : 0.05)
+  }
+  const find = (zz: number) => {
+    zz = ((zz % L) + L) % L
+    let lo = 0, hi = planks.length - 1
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (planks[m].z0 <= zz) lo = m; else hi = m - 1 }
+    return { p: planks[lo], zz }
+  }
+  const at = (x: number, zIn: number): Plank | null => {
+    const { p, zz } = find(zIn)
+    if (p.missing || zz > p.z1) return null
+    // ends: ragged where broken, slightly uneven otherwise
+    const jag = (s: number, on: boolean) => (on ? 0.05 : 0.008) * (0.5 + 0.5 * Math.sin(zz * 140 + p.ph * 9 + s))
+    if (x < p.xl + jag(1, p.brokeL) || x > p.xr - jag(2, p.brokeR)) return null
+    if (zz < p.z0 + bite(p, x, 0) || zz > p.z1 - bite(p, x, 1)) return null
+    for (const k of p.knots) if ((x - k.x) ** 2 + ((zz - k.z) * 1.4) ** 2 < k.r * k.r) return null
+    return p
+  }
+  const holeAt = (zIn: number) => find(zIn).p.missing
+  const mask = new Uint8Array(DECK_MW * DECK_MH * 4)
+  for (let j = 0; j < DECK_MH; j++) {
+    const zz = (j + 0.5) / DECK_MH * L
+    for (let i = 0; i < DECK_MW; i++) {
+      if (at((i + 0.5) / DECK_MW * 2 * DECK_X - DECK_X, zz)) mask[(j * DECK_MW + i) * 4] = 255
+    }
+  }
+  return { planks, at, holeAt, bite, mask }
 }
 
 /** floating plants: the cover mask spans x -VEG_X..VEG_X and z 0..L */
@@ -693,8 +820,11 @@ const COMMON = `
     return vec2(uCamX + rel.x * t, uCamZ + rel.z * t);
   }
   // the real boardwalk hides the water under it: a reflection is seen only beside it or through the plank gaps
+  uniform sampler2D uDeck;
   float underDeck(vec2 h) {
-    return step(abs(h.x), ${(DECK_W + 0.06).toFixed(3)}) * step(fract(h.y / 0.24), 0.84);
+    vec2 uv = vec2((h.x + ${DECK_X.toFixed(2)}) / ${(2 * DECK_X).toFixed(2)}, mod(h.y, uL) / uL);
+    if (uv.x < 0.0 || uv.x > 1.0) return 0.0;
+    return step(0.5, texture2D(uDeck, uv).r);
   }
   // floating plants hide the water and its reflection under them: a top-down cover mask of the water,
   // x ${-VEG_X}..${VEG_X} m across, z 0..L along (red = cover 0..1)
@@ -976,6 +1106,9 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
   const vegTex = new DataTexture(veg.mask, VEG_MW, VEG_MH, RGBAFormat, UnsignedByteType)
   vegTex.magFilter = LinearFilter; vegTex.minFilter = LinearFilter; vegTex.generateMipmaps = false
   vegTex.needsUpdate = true
+  const deckTex = new DataTexture(world.deckMask, DECK_MW, DECK_MH, RGBAFormat, UnsignedByteType)
+  deckTex.magFilter = NearestFilter; deckTex.minFilter = NearestFilter; deckTex.generateMipmaps = false
+  deckTex.needsUpdate = true
   const leshy = buildLeshy(Math.max(0.7, density))
   const caps = buildCaptionDots()
 
@@ -984,7 +1117,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
     uS: { value: 0 }, uT: { value: T }, uL: { value: L }, uCamZ: { value: 0 }, uCamX: { value: 0 }, uCamY: { value: 1 },
     uPitch: { value: 0 }, uYaw: { value: 0 }, uAspect: { value: 9 / 16 }, uF: { value: 1 / Math.tan((70 * Math.PI / 180) / 2) },
     uRipple: { value: 1 }, uDrop0: { value: drop0 }, uDrop1: { value: drop1 }, uStreak: { value: 1 }, uMist: { value: 1 }, uTwist: { value: 0.3 },
-    uVeg: { value: vegTex },
+    uVeg: { value: vegTex }, uDeck: { value: deckTex },
     uBub: { value: BUB_SPOTS.map(([x, z, ph, a]) => new Vector4(x, z, ph, a * 0.6)) },
   }
   const additive = (m: RawShaderMaterial) => {
@@ -1185,7 +1318,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
       alive = false
       cancelAnimationFrame(raf)
       for (const g of geos) g.dispose()
-      vegLines.geometry.dispose(); vegDots.geometry.dispose(); vegTex.dispose()
+      vegLines.geometry.dispose(); vegDots.geometry.dispose(); vegTex.dispose(); deckTex.dispose()
       for (const m of mats) m.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
