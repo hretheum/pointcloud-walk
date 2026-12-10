@@ -8,7 +8,8 @@
 // on demand (renderAt). Procedural, no assets, no network. Drawn with three.js raw shaders like the alley.
 import {
   WebGLRenderer, Scene, Camera, Points, LineSegments, BufferGeometry, InterleavedBuffer, InterleavedBufferAttribute,
-  RawShaderMaterial, Vector4, CustomBlending, AddEquation, OneFactor, DoubleSide,
+  RawShaderMaterial, Vector4, CustomBlending, AddEquation, OneFactor, DoubleSide, DataTexture, RGBAFormat, UnsignedByteType,
+  LinearFilter,
 } from 'three'
 import { pickDensity } from './alley'
 import type { SwampParams } from './swamp-params'
@@ -71,14 +72,15 @@ function rng(seed0: number) {
   return { rand, gauss }
 }
 
-/** lily pads (uniform array size) and marsh gas bubbles */
-const PADS = 28
+/** the scanner's own light: bright near the boardwalk, falling off sideways */
+const lit = (x: number, y: number) => 0.35 + 0.9 * Math.exp(-(x * x) / 10) * (0.6 + 0.4 * Math.exp(-Math.abs(y - 1.4) / 3))
+/** marsh gas bubbles */
 const BUBBLES = 8
 /** bubble spots in view of the slow dolly, on both sides of the boardwalk: x, z, phase, size */
 const BUB_SPOTS = [[-1.05, 2.6, 0.05, 1], [1.2, 3.4, 0.37, 0.9], [-1.5, 4.3, 0.61, 1], [-0.95, 5.2, 0.22, 1], [1.45, 6.1, 0.83, 1], [-1.3, 7.0, 0.48, 1.1], [1.0, 8.2, 0.71, 0.9], [-1.8, 9.4, 0.93, 1]]
 
 // world point kinds (shader): 0 solid, 1 water surface, 2 reed (sways), 3 mist (drifts, not mirrored),
-// 4 lily pad (floats with the water, not mirrored), 5 marsh gas bubble (prm = spot index, prm2 = ring angle or -1
+// 5 marsh gas bubble (prm = spot index, prm2 = ring angle or -1
 // for the dome before it bursts)
 function buildWorld(density: number) {
   const { rand, gauss } = rng(11)
@@ -89,8 +91,6 @@ function buildWorld(density: number) {
   }
   const STATION = 3
   const occ: { x: number; z: number; r: number; top: number }[] = []
-  // the scanner's own light: bright near the boardwalk, falling off sideways
-  const lit = (x: number, y: number) => 0.35 + 0.9 * Math.exp(-(x * x) / 10) * (0.6 + 0.4 * Math.exp(-Math.abs(y - 1.4) / 3))
 
   // hummocks: low islands of mud and grass {x, z, r, h}
   const hum: { x: number; z: number; r: number; h: number }[] = []
@@ -109,39 +109,6 @@ function buildWorld(density: number) {
   }
   const onDeck = (x: number, z: number) => Math.abs(x) < DECK_W && ((z / 0.24) % 1 + 1) % 1 < 0.84
 
-  // water lily pads (grążele) in clusters: round leaves with a notch that float on the water and hide the reflection
-  // under them. Kept off the line of sight from the camera to the leshy's reflection.
-  const pads: { x: number; z: number; r: number; notch: number }[] = []
-  for (let c = 0; pads.length < PADS; c++) {
-    const side = rand() < 0.6 ? -1 : 1
-    const cx = side * (0.95 + rand() * 3.0), cz = rand() * L
-    let dz = cz - LZ; dz -= Math.round(dz / L) * L
-    if (side < 0 && cx > -1.9 && dz > -7 && dz < 0.8) continue
-    const n = 3 + Math.floor(rand() * 4)
-    for (let i = 0; i < n && pads.length < PADS; i++) {
-      const x = cx + gauss() * 0.35, z = cz + gauss() * 0.45
-      if (Math.abs(x) < DECK_W + 0.25) continue
-      pads.push({ x, z: ((z % L) + L) % L, r: 0.13 + rand() * 0.17, notch: rand() * TAU })
-    }
-  }
-  const inPad = (x: number, z: number) => {
-    for (const p of pads) {
-      let dz = z - p.z; dz -= Math.round(dz / L) * L
-      const d = Math.hypot(x - p.x, dz)
-      if (d > p.r) continue
-      let da = Math.atan2(dz, x - p.x) - p.notch; da -= Math.round(da / TAU) * TAU
-      if (Math.abs(da) > 0.32) return p
-    }
-    return null
-  }
-  const padPoint = (x: number, z: number, p: { x: number; z: number; r: number }) => {
-    let dz = z - p.z; dz -= Math.round(dz / L) * L
-    const rim = Math.hypot(x - p.x, dz) / p.r
-    const vein = Math.abs(Math.sin(Math.atan2(dz, x - p.x) * 7)) < 0.12 ? 1.25 : 1
-    const k = (0.55 + 0.4 * Math.pow(rim, 6)) * vein * lit(x, 0)
-    push(x, 0.012 + 0.02 * Math.pow(rim, 8), z, 0.42 * k, 0.54 * k, 0.36 * k, 0.15, 4)
-  }
-
   // a surface point under the scanner: boardwalk plank, hummock or water
   const surfacePoint = (x: number, z: number, kMul: number) => {
     if (Math.abs(x) > 9) return
@@ -157,8 +124,6 @@ function buildWorld(density: number) {
       push(x, hy + rand() * 0.03, z, 0.55 * k, 0.56 * k, 0.4 * k, 0.8, 0)
       return
     }
-    const pad = inPad(x, z)
-    if (pad) { padPoint(x, z, pad); return }
     // water: weak, cold returns
     if (rand() < 0.45) return
     const k = 0.2 * lit(x, 0) * kMul
@@ -181,16 +146,6 @@ function buildWorld(density: number) {
     for (let j = 0; j < 220; j++) push(bx, 0.01, bz, 0.7, 0.78, 0.8, 0.1, 5, i, (j / 220) * TAU)
     for (let j = 0; j < 24; j++) push(bx + gauss() * 0.02, 0.01 + rand() * 0.035, bz + gauss() * 0.02, 0.8, 0.86, 0.86, 0.1, 5, i, -1)
   })
-  // the pads get a denser scan of their own so the leaves read as solid
-  for (const p of pads) {
-    const n = Math.round(p.r * p.r * 9000)
-    for (let i = 0; i < n; i++) {
-      const a = rand() * TAU, r = Math.sqrt(rand()) * p.r
-      const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r
-      if (inPad(x, z)) padPoint(x, z, p)
-    }
-  }
-
   // boardwalk posts and the side beams
   for (let pz = 0; pz < L; pz += 2) {
     for (const sx of [-DECK_W - 0.04, DECK_W + 0.04]) {
@@ -355,7 +310,142 @@ function buildWorld(density: number) {
       data[o + F] = e
     }
   }
-  return { data, count: n, pads }
+  return { data, count: n }
+}
+
+/** floating plants: the cover mask spans x -VEG_X..VEG_X and z 0..L */
+const VEG_X = 9
+const VEG_MW = 512
+const VEG_MH = 1024
+export interface VegParams { veg: number; leaf: number; bloom: number; duckweed: number; strands: number; seed: number }
+
+// floating plants, rebuilt live from the knobs. Per point: x, y, z, r, g, b, kind, anchor x, anchor z, phase, along
+// kinds: 0 lily pad leaf, 1 water lily flower, 2 duckweed, 3 floating strand (along = 0 root .. 1 tip)
+// plus a top-down cover mask (RGBA, red = cover) that hides the water and the reflection under the plants
+function buildVeg(v: VegParams, density: number) {
+  const { rand, gauss } = rng(1000 + v.seed * 7919)
+  const pts: number[] = []
+  const mask = new Uint8Array(VEG_MW * VEG_MH * 4)
+  const push = (x: number, y: number, z: number, r: number, g: number, b: number, kind: number, cx: number, cz: number, ph: number, al = 0) => {
+    pts.push(x, y, ((z % L) + L) % L, r, g, b, kind, cx, ((cz % L) + L) % L, ph, al)
+  }
+  const wrapDz = (dz: number) => dz - Math.round(dz / L) * L
+  // keep the boardwalk clear, and the line of sight from the camera to the leshy's reflection
+  const blocked = (x: number, z: number) => {
+    if (Math.abs(x) < DECK_W + 0.25 || Math.abs(x) > VEG_X - 0.5) return true
+    const dz = wrapDz(z - LZ)
+    return x < 0 && x > -1.9 && dz > -7 && dz < 0.8
+  }
+  const cover = (x0: number, z0: number, x1: number, z1: number, test: (x: number, z: number) => number) => {
+    const i0 = Math.max(0, Math.floor((x0 + VEG_X) / (2 * VEG_X) * VEG_MW)), i1 = Math.min(VEG_MW - 1, Math.ceil((x1 + VEG_X) / (2 * VEG_X) * VEG_MW))
+    const j0 = Math.floor(z0 / L * VEG_MH), j1 = Math.ceil(z1 / L * VEG_MH)
+    for (let j = j0; j <= j1; j++) {
+      const jj = ((j % VEG_MH) + VEG_MH) % VEG_MH, z = (j + 0.5) / VEG_MH * L
+      for (let i = i0; i <= i1; i++) {
+        const c = test((i + 0.5) / VEG_MW * 2 * VEG_X - VEG_X, z)
+        if (c <= 0) continue
+        const o = (jj * VEG_MW + i) * 4
+        mask[o] = Math.max(mask[o], Math.round(255 * Math.min(1, c)))
+      }
+    }
+  }
+
+  // lily pads in clusters, round leaves with a notch, some with a pale flower (no warm colour: the eyes are the only ember)
+  const clusters = Math.round(11 * v.veg)
+  for (let c = 0; c < clusters; c++) {
+    const cx = (rand() < 0.6 ? -1 : 1) * (1 + rand() * 4.2), cz = rand() * L
+    const n = 2 + Math.floor(rand() * 6)
+    for (let i = 0; i < n; i++) {
+      const px = cx + gauss() * 0.4, pz = cz + gauss() * 0.5
+      if (blocked(px, pz)) continue
+      const r = (0.11 + rand() * 0.17) * v.leaf, notch = rand() * TAU, ph = rand()
+      const inLeaf = (x: number, z: number) => {
+        const dx = x - px, dz = wrapDz(z - pz), d = Math.hypot(dx, dz)
+        if (d > r) return 0
+        let da = Math.atan2(dz, dx) - notch; da -= Math.round(da / TAU) * TAU
+        return Math.abs(da) > 0.32 ? 1 : 0
+      }
+      const tone = 0.8 + rand() * 0.4, rot = rand() < 0.25 // some leaves are old and browning at the rim
+      const np = Math.round(r * r * 9500 * Math.max(0.7, density))
+      for (let k = 0; k < np; k++) {
+        const a = rand() * TAU, rr = Math.sqrt(rand()) * r
+        const x = px + Math.cos(a) * rr, z = pz + Math.sin(a) * rr
+        if (!inLeaf(x, z)) continue
+        const rim = rr / r
+        const vein = Math.abs(Math.sin((a - notch) * 7)) < 0.12 ? 1.25 : 1
+        const k0 = (0.5 + 0.4 * Math.pow(rim, 6)) * vein * lit(x, 0) * tone
+        const brown = rot ? Math.pow(rim, 3) : 0
+        push(x, 0.012 + 0.02 * Math.pow(rim, 8), z, (0.4 + 0.18 * brown) * k0, (0.54 - 0.12 * brown) * k0, (0.34 - 0.1 * brown) * k0, 0, px, pz, ph)
+      }
+      cover(px - r, pz - r, px + r, pz + r, inLeaf)
+      if (rand() < v.bloom) {
+        const fx = px + gauss() * r * 0.3, fz = pz + gauss() * r * 0.3, fs = 0.05 + rand() * 0.03
+        const petals = 10 + Math.floor(rand() * 6), k0 = 0.95 * lit(fx, 0.05)
+        for (let q = 0; q < petals; q++) {
+          const pa = (q / petals) * TAU + rand() * 0.2, tilt = 0.6 + rand() * 0.5
+          for (let k = 0; k < 26; k++) {
+            const t = rand(), w = (rand() - 0.5) * 0.35 * Math.sin(Math.PI * t)
+            const rr = fs * t
+            push(fx + Math.cos(pa + w) * rr, 0.02 + fs * t * tilt * 0.8, fz + Math.sin(pa + w) * rr, 0.86 * k0, 0.88 * k0, 0.84 * k0, 1, px, pz, ph)
+          }
+        }
+        for (let k = 0; k < 30; k++) push(fx + gauss() * 0.008, 0.035 + rand() * 0.01, fz + gauss() * 0.008, 0.62 * k0, 0.6 * k0, 0.42 * k0, 1, px, pz, ph)
+      }
+    }
+  }
+
+  // duckweed: irregular mats of tiny leaves, thickest along the shore of the mat; partly hides the reflection
+  const mats = Math.round(16 * v.duckweed)
+  for (let m = 0; m < mats; m++) {
+    const mx = (rand() < 0.55 ? -1 : 1) * (0.95 + rand() * 5.5), mz = rand() * L
+    const rx = 0.4 + rand() * 1.4, rz = 0.5 + rand() * 1.8
+    const f1 = rand() * TAU, f2 = rand() * TAU, f3 = rand() * TAU
+    const field = (x: number, z: number) => {
+      const dx = (x - mx) / rx, dz = wrapDz(z - mz) / rz
+      const d = Math.hypot(dx, dz)
+      const wob = 0.22 * Math.sin(Math.atan2(dz, dx) * 3 + f1) + 0.12 * Math.sin(Math.atan2(dz, dx) * 7 + f2) + 0.08 * Math.sin(x * 9 + z * 7 + f3)
+      return 1 - d + wob
+    }
+    const n = Math.round(rx * rz * 2600 * v.duckweed * Math.max(0.7, density))
+    for (let k = 0; k < n; k++) {
+      const x = mx + (rand() * 2 - 1) * rx * 1.3, z = mz + (rand() * 2 - 1) * rz * 1.3
+      if (blocked(x, z) || field(x, z) < 0) continue
+      const k0 = (0.32 + rand() * 0.2) * lit(x, 0)
+      push(x, 0.006, z, 0.4 * k0, 0.6 * k0, 0.26 * k0, 2, x, z, rand())
+    }
+    cover(mx - rx * 1.3, mz - rz * 1.3, mx + rx * 1.3, mz + rz * 1.3, (x, z) => (blocked(x, z) ? 0 : field(x, z) > 0 ? 0.55 : 0))
+  }
+
+  // floating strands (pondweed): ribbons lying on the surface that undulate along their length
+  const strands = Math.round(22 * v.strands)
+  for (let st = 0; st < strands; st++) {
+    const rx = (rand() < 0.55 ? -1 : 1) * (1 + rand() * 5), rz = rand() * L
+    if (blocked(rx, rz)) continue
+    const len = 0.7 + rand() * 1.8, head = rand() * TAU, bend = gauss() * 0.6, ph = rand()
+    const n = Math.round(len * 240 * Math.max(0.7, density))
+    for (let k = 0; k < n; k++) {
+      const t = rand(), a = head + bend * t
+      const along = len * t
+      let x = rx + Math.cos(head) * along + Math.cos(a + Math.PI / 2) * 0.05 * Math.sin(t * 5 + ph * 6)
+      let z = rz + Math.sin(head) * along + Math.sin(a + Math.PI / 2) * 0.05 * Math.sin(t * 5 + ph * 6)
+      if (rand() < 0.35) { const s = (rand() < 0.5 ? -1 : 1) * (0.015 + rand() * 0.03); x += Math.cos(a + Math.PI / 2) * s; z += Math.sin(a + Math.PI / 2) * s }
+      if (blocked(x, z)) continue
+      const k0 = (0.34 + 0.18 * (1 - t)) * lit(x, 0)
+      push(x, 0.008, z, 0.42 * k0, 0.5 * k0, 0.3 * k0, 3, rx, rz, ph, t)
+    }
+  }
+
+  const F = 11
+  const count = pts.length / F
+  const data = new Float32Array(count * (F + 1) * 2)
+  for (let i = 0; i < count; i++) {
+    for (let e = 0; e < 2; e++) {
+      const o = (i * 2 + e) * (F + 1)
+      for (let j = 0; j < F; j++) data[o + j] = pts[i * F + j]
+      data[o + F] = e
+    }
+  }
+  return { data, count, mask }
 }
 
 // the leshy, in local metres: feet on the boardwalk at the origin, facing the camera (-z).
@@ -606,20 +696,15 @@ const COMMON = `
   float underDeck(vec2 h) {
     return step(abs(h.x), ${(DECK_W + 0.06).toFixed(3)}) * step(fract(h.y / 0.24), 0.84);
   }
-  // lily pads (x, z, radius, notch angle) hide the reflection under them too
-  uniform vec4 uPad[${PADS}];
-  float underPad(vec2 h) {
-    for (int i = 0; i < ${PADS}; i++) {
-      vec4 p = uPad[i];
-      float dz = mod(h.y - p.y + uL * 0.5, uL) - uL * 0.5;
-      vec2 d = vec2(h.x - p.x, dz);
-      if (dot(d, d) > p.z * p.z) continue;
-      float da = atan(d.y, d.x) - p.w;
-      da -= TAU * floor(da / TAU + 0.5);
-      if (abs(da) > 0.32) return 1.0;
-    }
-    return 0.0;
+  // floating plants hide the water and its reflection under them: a top-down cover mask of the water,
+  // x ${-VEG_X}..${VEG_X} m across, z 0..L along (red = cover 0..1)
+  uniform sampler2D uVeg;
+  float vegCover(vec2 h) {
+    vec2 uv = vec2((h.x + ${VEG_X.toFixed(1)}) / ${(2 * VEG_X).toFixed(1)}, mod(h.y, uL) / uL);
+    if (uv.x < 0.0 || uv.x > 1.0) return 0.0;
+    return texture2D(uVeg, uv).r;
   }
+  float hash12(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
   // marsh gas: bubbles come up at fixed spots (x, z, phase 0..1, size), three times a loop each, and leave a small
   // fast ring that dies within 2.5 s
   uniform vec4 uBub[${BUBBLES}];
@@ -691,14 +776,15 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
           bright = step(age, 2.0) * exp(-1.6 * age) * smoothstep(0.0, 0.06, age) * 0.9 * b.w * (0.5 + 0.5 * fract(aPrm2 * 7.31));
         }
       }
-      if ((aKind > 0.5 && aKind < 1.5) || (aKind > 3.5 && aKind < 4.5)) {
+      if (aKind > 0.5 && aKind < 1.5) {
         if (uMirror > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = 0.0; vCol = vec3(0.0); return; }
         vec2 wp = vec2(p.x, p.z);
+        // no open water under the plants
+        if (vegCover(wp) > hash12(wp * 7.1)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = 0.0; vCol = vec3(0.0); return; }
         float w = dropWave(wp, uDrop0) + dropWave(wp, uDrop1) + bubbles(wp) * uRipple;
         float a = ambient(wp) * uRipple;
         p.y += 0.05 * w + 0.012 * a;
-        // pads ride the swell and only glint a little
-        bright = aKind > 3.5 ? 0.9 + 0.15 * a + 0.8 * abs(w) : 0.8 + 0.25 * a + 2.4 * abs(w);
+        bright = 0.8 + 0.25 * a + 2.4 * abs(w);
       }
       float zr = zr0 + aEnd * aStreak * uStreak * 1.2 * smoothstep(0.5, 7.0, zr0);
       vec3 v = vec3(p.x - uCamX, p.y - uCamY, zr);
@@ -707,7 +793,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
         // the reflection: the same cloud mirrored in the water plane, darker, rippled where the eye ray meets the water
         v.y = -p.y - uCamY;
         vec2 h = waterHit(v);
-        if (underDeck(h) > 0.5 || underPad(h) > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = 0.0; vCol = vec3(0.0); return; }
+        if (underDeck(h) > 0.5 || vegCover(h) > hash12(aPos.xz * 3.7 + aPos.y)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = 0.0; vCol = vec3(0.0); return; }
         float w = dropWave(h, uDrop0) + dropWave(h, uDrop1) + 0.6 * bubbles(h) * uRipple;
         float a = ambient(h) * uRipple;
         float depth = abs(p.y);
@@ -768,7 +854,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
       vec3 w = vec3(q.x, uDeckY + q.y, uLZ + q.z);
       vec3 v = vec3(w.x - uCamX, -w.y - uCamY, mod(w.z - uCamZ + 2.0, uL) - 2.0);
       vec2 h = waterHit(v);
-      if (underDeck(h) > 0.5 || underPad(h) > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = 0.0; vCol = vec3(0.0); vEye = 0.0; return; }
+      if (underDeck(h) > 0.5 || vegCover(h) > fract(aSeed * 91.7 + 0.13)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = 0.0; vCol = vec3(0.0); vEye = 0.0; return; }
       float wd = dropWave(h, uDrop0) + dropWave(h, uDrop1) + 0.6 * bubbles(h) * uRipple;
       float a = ambient(h) * uRipple;
       float depth = w.y;
@@ -809,6 +895,44 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
       gl_FragColor = vec4(vCol * vA * m * uGain, 1.0);
     }`
 
+  // floating plants ride the water: leaves wander a little around their stem and turn, flowers go with their leaf,
+  // strands undulate along their length, duckweed jostles; heights follow the swell, drops and bubbles
+  const vegVs = `
+    attribute vec3 aPos; attribute vec3 aCol; attribute float aKind; attribute vec2 aAnchor; attribute float aPh; attribute float aAlong; attribute float aEnd;
+    uniform float uSway, uStreak;
+    varying vec3 vCol; varying float vA;
+    ${COMMON}
+    void main() {
+      vec3 p = aPos;
+      float ph = aPh * TAU;
+      vec2 c = aAnchor;
+      vec2 d = p.xz - c; d.y -= uL * floor(d.y / uL + 0.5);
+      if (aKind < 1.5) {
+        float th = uSway * 0.22 * sin(TAU * 2.0 * uS / uT + ph);
+        d = vec2(cos(th) * d.x - sin(th) * d.y, sin(th) * d.x + cos(th) * d.y);
+        vec2 off = uSway * vec2(0.05 * sin(TAU * 2.0 * uS / uT + ph * 3.0 + c.y * 0.4), 0.04 * cos(TAU * 3.0 * uS / uT + ph * 2.0 + c.x * 0.5));
+        p.xz = c + off + d;
+      } else if (aKind > 2.5) {
+        vec2 n = normalize(vec2(-d.y, d.x) + 1e-5);
+        p.xz += n * uSway * 0.1 * aAlong * sin(aAlong * 7.0 - TAU * 3.0 * uS / uT + ph);
+      } else {
+        p.x += uSway * 0.02 * sin(TAU * 2.0 * uS / uT + ph + p.z * 1.3);
+        p.z += uSway * 0.02 * cos(TAU * 3.0 * uS / uT + ph + p.x * 1.1);
+      }
+      vec2 wp = p.xz;
+      float w = dropWave(wp, uDrop0) + dropWave(wp, uDrop1) + bubbles(wp) * uRipple;
+      float a = ambient(wp) * uRipple;
+      p.y += 0.05 * w + 0.012 * a;
+      float zr0 = mod(p.z - uCamZ, uL);
+      float zr = zr0 + aEnd * 0.15 * uStreak * 1.2 * smoothstep(0.5, 7.0, zr0);
+      vec4 pos = project(vec3(p.x - uCamX, p.y - uCamY, zr));
+      gl_Position = pos;
+      float fog = exp(-zr0 / 15.0) * smoothstep(0.2, 1.4, zr0) * smoothstep(uL, uL - 7.0, zr0);
+      vA = fog * (1.0 + 0.9 * exp(-zr0 / 5.0)) * (1.0 - aEnd * 0.97) * (0.9 + 0.15 * a + 0.8 * abs(w));
+      vCol = aCol;
+      gl_PointSize = clamp(9.0 / pos.w, 1.0, 4.5) * (aKind > 0.5 && aKind < 1.5 ? 1.25 : 1.0);
+    }`
+
   const capVs = `
     attribute vec2 aUV; attribute float aLine; attribute float aSeed; attribute vec2 aFrom; attribute float aEmit;
     uniform vec3 uLine; uniform float uAspect, uS, uT, uY, uPx;
@@ -845,6 +969,12 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
 
   const density = pickDensity()
   const world = buildWorld(density)
+  const vegKey = (p: SwampParams) => [p.veg, p.leaf, p.bloom, p.duckweed, p.strands, p.seed].join(',')
+  let veg = buildVeg(getProps(), density)
+  let builtVeg = vegKey(getProps())
+  const vegTex = new DataTexture(veg.mask, VEG_MW, VEG_MH, RGBAFormat, UnsignedByteType)
+  vegTex.magFilter = LinearFilter; vegTex.minFilter = LinearFilter; vegTex.generateMipmaps = false
+  vegTex.needsUpdate = true
   const leshy = buildLeshy(Math.max(0.7, density))
   const caps = buildCaptionDots()
 
@@ -853,7 +983,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
     uS: { value: 0 }, uT: { value: T }, uL: { value: L }, uCamZ: { value: 0 }, uCamX: { value: 0 }, uCamY: { value: 1 },
     uPitch: { value: 0 }, uYaw: { value: 0 }, uAspect: { value: 9 / 16 }, uF: { value: 1 / Math.tan((70 * Math.PI / 180) / 2) },
     uRipple: { value: 1 }, uDrop0: { value: drop0 }, uDrop1: { value: drop1 }, uStreak: { value: 1 }, uMist: { value: 1 }, uTwist: { value: 0.3 },
-    uPad: { value: Array.from({ length: PADS }, (_, i) => { const p = world.pads[i]; return p ? new Vector4(p.x, p.z, p.r, p.notch) : new Vector4(0, 0, 0, 0) }) },
+    uVeg: { value: vegTex },
     uBub: { value: BUB_SPOTS.map(([x, z, ph, a]) => new Vector4(x, z, ph, a * 0.6)) },
   }
   const additive = (m: RawShaderMaterial) => {
@@ -893,6 +1023,38 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
       o.frustumCulled = false; o.renderOrder = order++
       scene.add(o)
     }
+  }
+
+  const vegGeo = (stride: number) => {
+    const g = new BufferGeometry()
+    const buf = new InterleavedBuffer(veg.data, stride)
+    g.setAttribute('aPos', new InterleavedBufferAttribute(buf, 3, 0))
+    g.setAttribute('aCol', new InterleavedBufferAttribute(buf, 3, 3))
+    g.setAttribute('aKind', new InterleavedBufferAttribute(buf, 1, 6))
+    g.setAttribute('aAnchor', new InterleavedBufferAttribute(buf, 2, 7))
+    g.setAttribute('aPh', new InterleavedBufferAttribute(buf, 1, 9))
+    g.setAttribute('aAlong', new InterleavedBufferAttribute(buf, 1, 10))
+    g.setAttribute('aEnd', new InterleavedBufferAttribute(buf, 1, 11))
+    g.setDrawRange(0, stride === 12 ? veg.count * 2 : veg.count)
+    return g
+  }
+  const vegMats = [0, 1].map((pts) => {
+    const m = mat(vegVs, dotFs, { uPts: { value: pts }, uGain: { value: 0 }, uSway: { value: 1 } })
+    mats.push(m)
+    return m
+  })
+  const vegLines = new LineSegments(vegGeo(12), vegMats[0])
+  const vegDots = new Points(vegGeo(24), vegMats[1])
+  for (const o of [vegLines, vegDots]) { o.frustumCulled = false; o.renderOrder = order++; scene.add(o) }
+  let lastVegBuild = 0
+  const rebuildVeg = (p: SwampParams, now: number) => {
+    const key = vegKey(p)
+    if (key === builtVeg || now - lastVegBuild < 150) return
+    lastVegBuild = now; builtVeg = key
+    veg = buildVeg(p, density)
+    vegTex.image.data = veg.mask; vegTex.needsUpdate = true
+    vegLines.geometry.dispose(); vegDots.geometry.dispose()
+    vegLines.geometry = vegGeo(12); vegDots.geometry = vegGeo(24)
   }
 
   const lg = new BufferGeometry()
@@ -975,6 +1137,8 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
     dropAt(drop1, 18.7, 3.4, -0.7, 1.0)
 
     for (const m of worldMats) m.uniforms.uGain.value = (m.uniforms.uPts.value ? 0.9 : 0.42) * p.light
+    rebuildVeg(p, performance.now())
+    for (const m of vegMats) { m.uniforms.uGain.value = (m.uniforms.uPts.value ? 0.9 : 0.42) * p.light; m.uniforms.uSway.value = p.sway }
     leshyMat.uniforms.uLZ.value = lz
     leshyMat.uniforms.uForm.value = form
     leshyMat.uniforms.uEyes.value = eyes
@@ -1016,6 +1180,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
       alive = false
       cancelAnimationFrame(raf)
       for (const g of geos) g.dispose()
+      vegLines.geometry.dispose(); vegDots.geometry.dispose(); vegTex.dispose()
       for (const m of mats) m.dispose()
       renderer.dispose()
       renderer.forceContextLoss()

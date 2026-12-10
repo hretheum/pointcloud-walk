@@ -21,11 +21,25 @@ export interface SwampParams {
   spirit: number
   /** heat of the ember eyes */
   heat: number
+  /** how many lily pad clusters (0 = none) */
+  veg: number
+  /** size of the lily pad leaves */
+  leaf: number
+  /** share of lily pads with a flower */
+  bloom: number
+  /** duckweed mats */
+  duckweed: number
+  /** floating strands of pondweed */
+  strands: number
+  /** how much the plants move with the water */
+  sway: number
+  /** variant of the plants (random seed) */
+  seed: number
   /** caption made of dots, plain text, or none */
   caption: CaptionMode
 }
 
-export const SWAMP_DEFAULTS: SwampParams = { tempo: 1, streak: 1.2, light: 1.1, mist: 1, ripple: 1, twist: 0.3, spirit: 1, heat: 1, caption: 'dots' }
+export const SWAMP_DEFAULTS: SwampParams = { tempo: 1, streak: 1.2, light: 1.1, mist: 1, ripple: 1, twist: 0.3, spirit: 1, heat: 1, veg: 1, leaf: 1, bloom: 0.25, duckweed: 0.5, strands: 1, sway: 1, seed: 1, caption: 'dots' }
 
 export interface Range { min: number; max: number; step: number }
 
@@ -38,6 +52,13 @@ export const SWAMP_RANGES: Record<Exclude<keyof SwampParams, 'caption'>, Range> 
   twist: { min: 0, max: 1.5, step: 0.05 },
   spirit: { min: 0.2, max: 2.5, step: 0.05 },
   heat: { min: 0.2, max: 2, step: 0.05 },
+  veg: { min: 0, max: 3, step: 0.05 },
+  leaf: { min: 0.5, max: 2, step: 0.05 },
+  bloom: { min: 0, max: 1, step: 0.05 },
+  duckweed: { min: 0, max: 1, step: 0.05 },
+  strands: { min: 0, max: 3, step: 0.05 },
+  sway: { min: 0, max: 2.5, step: 0.05 },
+  seed: { min: 1, max: 99, step: 1 },
 }
 
 const round = (n: number) => Math.round(n * 1000) / 1000

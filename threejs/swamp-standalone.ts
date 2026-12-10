@@ -13,6 +13,13 @@ const LABELS: Record<string, string> = {
   twist: 'Wir w odbiciu',
   spirit: 'Jasność leszego',
   heat: 'Żar oczu',
+  veg: 'Grążele (ilość)',
+  leaf: 'Wielkość liści',
+  bloom: 'Kwiaty grzybienia',
+  duckweed: 'Rzęsa wodna',
+  strands: 'Pasma roślin na wodzie',
+  sway: 'Falowanie roślin',
+  seed: 'Wariant roślinności',
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
