@@ -79,7 +79,7 @@ ffmpeg -framerate 30 -i f%04d.png -c:v libx264 -preset slow -crf 16 -pix_fmt yuv
   -color_primaries bt709 -color_trc bt709 -colorspace bt709 -movflags +faststart swamp.mp4
 ```
 
-One full loop at the default tempo 0.85 is 847 frames at 30 fps (t = i * 24 / 847), which loops without a seam.
+One full loop at the default tempo 0.85 is 847 frames at 30 fps (t = i * 24 / 847), which loops without a seam. The published cut starts at frame 692 (loop time 19.61 s): the leshy is fully formed with his ember eyes, the drop and the fast rush come in the first seconds, and all three captions follow in order. Rotating the frames (and a loop of music of the same length by the same offset) keeps the seam invisible, because the scene is periodic.
 
 ### Notes
 
