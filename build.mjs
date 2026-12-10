@@ -113,33 +113,33 @@ for (const variant of Object.keys(VARIANTS)) {
 
 // The swamp prototype (concept C, "Only in the reflection"): three.js only, a Polish page for review.
 const SWAMP_CSS = `
-:root{color-scheme:dark;--ink:#f2f2f2;--bg:#000}
+:root{color-scheme:dark;--ink:#f2f2f2;--bg:#000;--apla:rgba(5,5,6,.5)}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
-main{display:flex;flex-wrap:wrap;justify-content:center;gap:24px;padding:0}
-#stage{position:relative;height:min(100svh,calc(100vw * 16 / 9));aspect-ratio:9/16;max-width:100vw;background:#000;overflow:hidden;flex:none}
+#stage{position:fixed;inset:0;z-index:0;background:#000;overflow:hidden;container-type:size}
 canvas{display:block;width:100%;height:100%}
-.plaincap{position:absolute;left:6%;right:6%;top:14%;text-align:center;font:600 clamp(16px,4.6cqw,30px)/1.25 system-ui,sans-serif;color:#dfe2dc;opacity:0;pointer-events:none;text-shadow:0 0 8px #000}
-#stage{container-type:inline-size}
+#frame{position:absolute;top:50%;left:50%;height:min(100cqh,calc(100cqw * 16 / 9));aspect-ratio:9/16;transform:translate(-50%,-50%);outline:1px solid rgba(242,242,242,.3);pointer-events:none;container-type:inline-size}
+body.noframe #frame,body.bare #frame{outline:none}
+.plaincap{position:absolute;left:6%;right:6%;top:14%;text-align:center;font:700 clamp(12px,4.6cqw,30px)/1.25 system-ui,sans-serif;color:#dfe2dc;opacity:0;pointer-events:none;text-shadow:0 0 8px #000}
 .nogl{position:absolute;inset:auto 16px 16px;margin:0}
-aside{flex:1 1 300px;max-width:30rem;padding:24px 16px;display:grid;gap:16px;align-content:start}
+main{position:relative;z-index:1;width:min(100%,30rem);padding:16px;display:grid;gap:12px;align-content:start}
+main>section{background:var(--apla);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);padding:14px 16px;border-radius:6px;display:grid;gap:12px}
 h1{margin:0;font-size:1.35rem;line-height:1.25}
 p,ul,ol{margin:0}
 li{margin:.2em 0}
-.lines li span{display:block;color:#b9bcb6;font-size:.9em}
+.lines li span{display:block;color:#c3c6c0;font-size:.9em}
 #panel{display:grid;gap:14px}
 .knob{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center}
 .knob input[type=range],.knob select{grid-column:1 / -1}
 .knob input[type=range]{width:100%;min-height:40px}
 select{min-height:40px;font:inherit;color:#000}
 output{font:500 .85rem/1 ui-monospace,monospace}
-.actions{display:flex;gap:8px}
+.actions{display:flex;flex-wrap:wrap;gap:8px}
 button{min-height:44px;padding:0 16px;font:inherit;color:var(--ink);background:transparent;border:1px solid var(--ink);border-radius:4px;cursor:pointer}
 button[aria-pressed=true]{background:var(--ink);color:#000}
-code{font:.85em ui-monospace,monospace;background:#1a1a1a;padding:1px 4px;border-radius:3px}
-small{color:#a8aba5}
-body.bare aside{display:none}
-body.bare #stage{height:100vh;width:100vw;aspect-ratio:auto}
+code{font:.85em ui-monospace,monospace;background:rgba(26,26,26,.8);padding:1px 4px;border-radius:3px}
+small{color:#b4b7b1}
+body.bare main{display:none}
 `
 
 function bundleSwamp() {
@@ -166,29 +166,34 @@ export function renderSwamp() {
 <style>${SWAMP_CSS}</style>
 </head>
 <body>
+<div id="stage"><div id="frame"></div></div>
 <main>
-<div id="stage"></div>
-<aside>
+<section>
 <h1>${title}</h1>
-<p>Koncepcja C, „Tylko w odbiciu”. Wszystko jest kodem: bagno, kładka i leszy to punkty liczone na żywo w przeglądarce, bez plików i bez sieci. Pętla trwa 24 s i nie ma szwu.</p>
+<p>Koncepcja C, „Tylko w odbiciu”. Wszystko jest kodem: bagno, kładka, rośliny i leszy to punkty liczone na żywo w przeglądarce, bez plików i bez sieci. Pętla trwa 24 s i nie ma szwu. Scena wypełnia całe okno; cienka ramka pośrodku to kadr 9:16, który pójdzie do MP4 na Instagram (napisy filmu siedzą w nim).</p>
+</section>
+<section>
 <p><b>Na co patrzeć:</b></p>
 <ul>
 <li>w pierwszej sekundzie dwoje żarzących się oczu w wodzie, nad wodą nic;</li>
-<li>prawdziwa kładka jest pusta, leszy stoi na niej tylko w odbiciu; nie rzuca cienia skanu ani na kładce, ani w odbiciu;</li>
-<li>postać jest luźna: gęstszy rdzeń z gałęzi, brzegi rozwiewają się w mgłę i wracają; czy sylwetka (wzrost, poroże) i oczy czytają się w ok. 1 s na telefonie;</li>
-<li>kropla przy końcu podejścia rozbija odbicie pierścieniami, leszy się rozsypuje i składa od nowa;</li>
-<li>kamera: crane w dół do lustra wody i dolly wzdłuż niej; mgła, trzciny i woda żyją cały czas.</li>
+<li>prawdziwa kładka jest pusta, leszy stoi na niej tylko w odbiciu; stopy wiszą na linii wody pod burtą, nie rzuca cienia skanu;</li>
+<li>rośliny na wodzie płyną z falą i zasłaniają pod sobą odbicie; kropla i bańki gazu rozbijają lustro;</li>
+<li>kamera: crane w dół do lustra wody i wolny dolly, potem szybki przelot ze smugami, gdy leszy się rozsypuje.</li>
 </ul>
-<p><b>Napisy</b> (angielskie, jeden wiersz naraz, składają się z kropek wyłaniających się z mgły):</p>
+</section>
+<section>
+<p><b>Napisy</b> (angielskie, z kropek, jeden wiersz naraz):</p>
 <ol class="lines">
 <li>LESHY — Slavic spirit of forests and swamps.<span>LESZY — słowiański duch lasów i bagien.</span></li>
 <li>He casts no shadow.<span>Nie rzuca cienia.</span></li>
 <li>Only still water shows him.<span>Pokazuje go tylko stojąca woda.</span></li>
 </ol>
-<p><b>Pokrętła są w adresie:</b> każde ustawienie zapisuje się w URL, więc skopiowany link otwiera tę samą wersję. Np. <code>?caption=plain</code> (zwykły tekst), <code>?caption=off</code>, <code>?mist=1.6</code>, <code>?spirit=1.4</code>, <code>?heat=1.5</code>, <code>?ripple=0</code>, <code>?tempo=0.5</code>. <code>?bare=1</code> pokazuje sam kadr.</p>
+</section>
+<section>
+<p><b>Pokrętła są w adresie:</b> każde ustawienie zapisuje się w URL, więc skopiowany link otwiera tę samą wersję. <code>?bare=1</code> pokazuje sam kadr, <code>?frame=0</code> chowa ramkę 9:16.</p>
 <div id="panel"></div>
-<p><small>Prototyp z serii „Every dot is code”, na bazie Parku (pointcloud-walk, MIT). Sprawdzony tylko w Chromium bez ekranu; nie mierzony na prawdziwym telefonie.</small></p>
-</aside>
+<p><small>Prototyp z serii „Every dot is code”, na bazie Parku (pointcloud-walk, MIT).</small></p>
+</section>
 </main>
 <script>
 ${bundleSwamp()}

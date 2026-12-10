@@ -39,9 +39,12 @@ export function startSwamp(): void {
   canvas.setAttribute('role', 'img')
   canvas.setAttribute('aria-label', 'Nocne bagno z punktów; leszy stoi na kładce tylko w odbiciu w wodzie')
   stage.append(canvas)
+  // the 9:16 frame in the middle of the window: what goes to the MP4; the plain caption lives inside it
+  const frame = (document.getElementById('frame') as HTMLDivElement | null) ?? stage
   const plain = el('div', { className: 'plaincap' })
   plain.setAttribute('aria-live', 'off')
-  stage.append(plain)
+  frame.append(plain)
+  if (q.get('frame') === '0') document.body.classList.add('noframe')
 
   let p: SwampParams = parseSwamp(q)
   const engine = mountSwamp(canvas, () => p, { manual })
@@ -86,9 +89,20 @@ export function startSwamp(): void {
   const pause = el('button', { type: 'button' })
   const paint = () => { pause.textContent = paused ? 'Odtwórz' : 'Pauza'; pause.setAttribute('aria-pressed', String(paused)) }
   pause.addEventListener('click', () => { paused = !paused; engine.setPaused(paused); paint() })
+  const frameBtn = el('button', { type: 'button', textContent: 'Ramka 9:16' })
+  const paintFrame = () => frameBtn.setAttribute('aria-pressed', String(!document.body.classList.contains('noframe')))
+  frameBtn.addEventListener('click', () => {
+    document.body.classList.toggle('noframe')
+    const u = new URLSearchParams(location.search)
+    if (document.body.classList.contains('noframe')) u.set('frame', '0'); else u.delete('frame')
+    const s = u.toString()
+    history.replaceState(null, '', location.pathname + (s ? `?${s}` : ''))
+    paintFrame()
+  })
+  paintFrame()
   const reset = el('button', { type: 'button', textContent: 'Domyślne' })
   reset.addEventListener('click', () => { p = { ...SWAMP_DEFAULTS }; change() })
-  panel.append(el('div', { className: 'actions' }, pause, reset))
+  panel.append(el('div', { className: 'actions' }, pause, frameBtn, reset))
   paint()
   sync()
 }

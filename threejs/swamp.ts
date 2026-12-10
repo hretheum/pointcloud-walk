@@ -935,7 +935,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
 
   const capVs = `
     attribute vec2 aUV; attribute float aLine; attribute float aSeed; attribute vec2 aFrom; attribute float aEmit;
-    uniform vec3 uLine; uniform float uAspect, uS, uT, uY, uPx;
+    uniform vec3 uLine; uniform float uCropX, uCropY, uS, uT, uY, uPx;
     varying float vA;
     const float TAU = 6.2831853;
     void main() {
@@ -953,7 +953,8 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
         a = g * pow(1.0 - age, 1.3) * smoothstep(0.0, 0.08, age) * 1.1;
         size *= 0.8;
       }
-      gl_Position = vec4(p.x * 2.0, (p.y + uY) * 2.0 * uAspect, 0.0, 1.0);
+      // caption units are widths of the 9:16 frame in the middle of the window (the MP4 crop)
+      gl_Position = vec4(p.x * 2.0 * uCropX, (p.y + uY) * 2.0 * uCropY, 0.0, 1.0);
       vA = a * (f > 0.001 ? 1.0 : 0.0);
       gl_PointSize = max(1.5, size);
     }`
@@ -1091,7 +1092,7 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
     geos.push(cg)
     capMat = additive(new RawShaderMaterial({
       vertexShader: capVs, fragmentShader: capFs, transparent: true, depthTest: false, depthWrite: false,
-      uniforms: { uLine: { value: [0, 0, 0] }, uAspect: { value: 9 / 16 }, uS: { value: 0 }, uT: { value: T }, uY: { value: 0.62 }, uPx: { value: 1 }, uGain: { value: 0.95 } },
+      uniforms: { uLine: { value: [0, 0, 0] }, uCropX: { value: 1 }, uCropY: { value: 9 / 16 }, uS: { value: 0 }, uT: { value: T }, uY: { value: 0.62 }, uPx: { value: 1 }, uGain: { value: 0.95 } },
     }))
     mats.push(capMat)
     const cp = new Points(cg, capMat)
@@ -1105,7 +1106,9 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
 
   const draw = (t: number) => {
     const p = getProps()
-    const dpr = Math.min(2, window.devicePixelRatio || 1)
+    // the canvas fills the window: cap the drawing buffer at about 3.2 Mpx so a large screen stays smooth
+    const area = Math.max(1, canvas.clientWidth * canvas.clientHeight)
+    const dpr = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(3.2e6 / area))
     const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr)
     if (w > 0 && h > 0 && (canvas.width !== w || canvas.height !== h)) renderer.setSize(w, h, false)
     const s = ((t % T) + T) % T
@@ -1149,8 +1152,10 @@ export function mountSwamp(canvas: HTMLCanvasElement, getProps: () => SwampParam
     const cf = captionForm(s)
     if (capMat) {
       capMat.uniforms.uLine.value = p.caption === 'dots' ? cf : [0, 0, 0]
-      capMat.uniforms.uAspect.value = canvas.width / Math.max(1, canvas.height)
-      capMat.uniforms.uPx.value = canvas.width / 1000
+      const cropW = Math.min(canvas.width, canvas.height * 9 / 16)
+      capMat.uniforms.uCropX.value = cropW / Math.max(1, canvas.width)
+      capMat.uniforms.uCropY.value = cropW / Math.max(1, canvas.height)
+      capMat.uniforms.uPx.value = cropW / 1000
       capMat.uniforms.uS.value = s
     }
     if (onCaption) onCaption(cf)
