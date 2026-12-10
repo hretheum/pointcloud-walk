@@ -57,12 +57,26 @@ export function startSwamp(): void {
   if (q.get('frame') === '0') document.body.classList.add('noframe')
 
   let p: SwampParams = parseSwamp(q)
-  const engine = mountSwamp(canvas, () => p, { manual })
+  // the place along the boardwalk: from the address, or a random one on every load (capture stays at place 0)
+  const qp = q.get('place')
+  const startPlace = qp !== null && /^\d+$/.test(qp) ? Number(qp) : manual ? 0 : 1 + Math.floor(Math.random() * 9999)
+  let travel = !manual && q.get('travel') !== '0'
+  const placeOut = el('output')
+  const setAddr = (key: string, value: string | null) => {
+    const u = new URLSearchParams(location.search)
+    if (value === null) u.delete(key); else u.set(key, value)
+    const qs = u.toString()
+    history.replaceState(null, '', location.pathname + (qs ? `?${qs}` : ''))
+  }
+  const showPlace = (pl: number) => { placeOut.textContent = String(pl); if (!manual) setAddr('place', String(pl)) }
+  const workerSource = document.getElementById('swamp-worker')?.textContent ?? undefined
+  const engine = mountSwamp(canvas, () => p, { manual, place: startPlace, travel, workerSource, onPlace: showPlace })
   if (!engine) {
     stage.append(el('p', { className: 'nogl', textContent: 'Ta przeglądarka nie ma WebGL, więc scena się tu nie narysuje.' }))
     return
   }
   ;(window as unknown as { __swamp: unknown }).__swamp = engine
+  showPlace(engine.place)
   // the plain caption follows the same timing as the dots
   ;(engine as unknown as { onCaption(f: (form: number[]) => void): void }).onCaption((form) => {
     if (p.caption !== 'plain') { plain.style.opacity = '0'; return }
@@ -147,6 +161,19 @@ export function startSwamp(): void {
   const reset = el('button', { type: 'button', textContent: 'Domyślne' })
   reset.addEventListener('click', () => { p = { ...SWAMP_DEFAULTS }; change() })
   section('Odtwarzanie i kadr').append(el('div', { className: 'actions' }, pause, frameBtn, reset))
+  // the place along the boardwalk: another one now, or a journey (a new place in every rush)
+  const other = el('button', { type: 'button', textContent: 'Inne miejsce' })
+  other.addEventListener('click', () => engine.setPlace(1 + Math.floor(Math.random() * 9999)))
+  const journey = el('button', { type: 'button', textContent: 'Podróż wzdłuż kładki' })
+  const paintJourney = () => journey.setAttribute('aria-pressed', String(travel))
+  journey.addEventListener('click', () => { travel = !travel; engine.setTravel(travel); setAddr('travel', travel ? null : '0'); paintJourney() })
+  paintJourney()
+  const placeBox = section('Miejsce na kładce')
+  placeBox.append(
+    el('div', { className: 'knob' }, el('span', { textContent: 'Numer miejsca (place)' }), placeOut),
+    el('p', { innerHTML: '<small>Każde załadowanie strony to inne miejsce tej samej kładki; numer jest w adresie, więc link otwiera to samo miejsce. W podróży kamera przenosi się w nowe miejsce w każdym przelocie.</small>' }),
+    el('div', { className: 'actions' }, other, journey),
+  )
   paint()
   sync()
 }

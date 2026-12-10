@@ -159,6 +159,14 @@ function bundleSwamp() {
   return out.outputFiles[0].text.replace(/<\/script/gi, '<\\/script')
 }
 
+function bundleSwampWorker() {
+  const out = buildSync({
+    entryPoints: [join(root, 'threejs', 'swamp-worker.ts')],
+    bundle: true, write: false, format: 'iife', target: 'es2020', minify: true, legalComments: 'none', charset: 'utf8',
+  })
+  return out.outputFiles[0].text.replace(/<\/script/gi, '<\\/script')
+}
+
 export function renderSwamp() {
   const title = 'Bagno — prototyp z punktów (C)'
   return `<!doctype html>
@@ -199,11 +207,12 @@ export function renderSwamp() {
 </ol>
 </section>
 <section>
-<p><b>Pokrętła są w adresie</b> (panel po prawej): każde ustawienie zapisuje się w URL, więc skopiowany link otwiera tę samą wersję. <code>?bare=1</code> pokazuje sam kadr, <code>?frame=0</code> chowa ramkę 9:16, <code>?knobs=0</code> otwiera stronę z ukrytym panelem.</p>
+<p><b>Pokrętła są w adresie</b> (panel po prawej): każde ustawienie zapisuje się w URL, więc skopiowany link otwiera tę samą wersję. <code>?bare=1</code> pokazuje sam kadr, <code>?frame=0</code> chowa ramkę 9:16, <code>?knobs=0</code> otwiera stronę z ukrytym panelem, <code>?place=N</code> to miejsce na kładce (bez niego każde załadowanie losuje nowe), <code>?travel=0</code> wyłącza podróż (nowe miejsce w każdym przelocie).</p>
 <p><small>Prototyp z serii „Every dot is code”, na bazie Parku (pointcloud-walk, MIT).</small></p>
 </section>
 </main>
 <aside id="knobs" aria-label="Pokrętła sceny"><div id="panel"></div></aside>
+<script id="swamp-worker" type="text/plain">${bundleSwampWorker()}</script>
 <script>
 ${bundleSwamp()}
 </script>
