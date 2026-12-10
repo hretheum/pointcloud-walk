@@ -46,7 +46,7 @@ Every knob is written into the address, so a copied link opens the same version.
 | `ripple` | ripples on the water | 1.25 | 0–2 |
 | `twist` | how far the far reflection coils into a vortex | 0.3 | 0–1.5 |
 | `spirit` | brightness of the leshy | 0.75 | 0.2–2.5 |
-| `heat` | heat of the ember eyes | 2 | 0.2–2 |
+| `heat` | heat of the ember eyes | 2 | 0.2–3 |
 | `life` | how alive he is: breath, weight shift, head, blinks, fingers, roots | 0.35 | 0–2 |
 | `wind` | one wind for the reeds, antlers, arms, lichen and spores | 1.5 | 0–2.5 |
 | `veg` | lily pad clusters | 3 | 0–3 |
@@ -72,7 +72,7 @@ Page parameters:
 
 ### Recording a video
 
-Open `dist/threejs/swamp.html?bare=1&capture=1&safe=reels` at 1080x1920 in a headless browser (for example Playwright), call `window.__swamp.renderAt(t)` for each frame, take a screenshot, then encode the frames, for example:
+Open `dist/threejs/swamp.html?bare=1&capture=1&safe=reels&spirit=2.4&heat=3` at 1080x1920 (the brighter leshy and eyes read better on a phone screen) in a headless browser (for example Playwright), call `window.__swamp.renderAt(t)` for each frame, take a screenshot, then encode the frames, for example:
 
 ```
 ffmpeg -framerate 30 -i f%04d.png -c:v libx264 -preset slow -crf 16 -pix_fmt yuv420p \

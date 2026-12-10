@@ -61,7 +61,7 @@ export const SWAMP_RANGES: Record<Exclude<keyof SwampParams, 'caption'>, Range> 
   ripple: { min: 0, max: 2, step: 0.05 },
   twist: { min: 0, max: 1.5, step: 0.05 },
   spirit: { min: 0.2, max: 2.5, step: 0.05 },
-  heat: { min: 0.2, max: 2, step: 0.05 },
+  heat: { min: 0.2, max: 3, step: 0.05 },
   life: { min: 0, max: 2, step: 0.05 },
   wind: { min: 0, max: 2.5, step: 0.05 },
   veg: { min: 0, max: 3, step: 0.05 },
