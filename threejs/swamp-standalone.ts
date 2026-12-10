@@ -2,7 +2,7 @@
 // or plain text), and the knobs (Polish or English labels from <html lang>, values in the address). ?bare=1 shows only the stage (for frame
 // capture); ?capture=1 does not run the clock and exposes window.__swamp.renderAt(t) for deterministic frames.
 import { mountSwamp, CAPTIONS } from './swamp'
-import { SWAMP_DEFAULTS, SWAMP_RANGES, parseSwamp, swampQuery, type SwampParams } from './swamp-params'
+import { DEFAULT_PLACE, SWAMP_DEFAULTS, SWAMP_RANGES, parseSwamp, swampQuery, type SwampParams } from './swamp-params'
 
 type Lang = 'pl' | 'en'
 const WORDS = {
@@ -69,12 +69,16 @@ export function startSwamp(): void {
   const plain = el('div', { className: 'plaincap' })
   plain.setAttribute('aria-live', 'off')
   frame.append(plain)
+  // the 9:16 frame starts hidden when the page says so (<body class="noframe">); ?frame=1 shows it, ?frame=0 hides it
+  const frameHiddenByDefault = document.body.classList.contains('noframe')
   if (q.get('frame') === '0') document.body.classList.add('noframe')
+  if (q.get('frame') === '1') document.body.classList.remove('noframe')
 
   let p: SwampParams = parseSwamp(q)
-  // the place along the boardwalk: from the address, or a random one on every load (capture stays at place 0)
+  // the place along the boardwalk: from the address, otherwise the default place (also for capture, so the MP4 is
+  // the same place); "another place" and the journey still move on from there
   const qp = q.get('place')
-  const startPlace = qp !== null && /^\d+$/.test(qp) ? Number(qp) : manual ? 0 : 1 + Math.floor(Math.random() * 9999)
+  const startPlace = qp !== null && /^\d+$/.test(qp) ? Number(qp) : DEFAULT_PLACE
   let travel = !manual && q.get('travel') !== '0'
   const placeOut = el('output')
   const setAddr = (key: string, value: string | null) => {
@@ -173,7 +177,8 @@ export function startSwamp(): void {
   frameBtn.addEventListener('click', () => {
     document.body.classList.toggle('noframe')
     const u = new URLSearchParams(location.search)
-    if (document.body.classList.contains('noframe')) u.set('frame', '0'); else u.delete('frame')
+    const hidden = document.body.classList.contains('noframe')
+    if (hidden === frameHiddenByDefault) u.delete('frame'); else u.set('frame', hidden ? '0' : '1')
     const s = u.toString()
     history.replaceState(null, '', location.pathname + (s ? `?${s}` : ''))
     paintFrame()

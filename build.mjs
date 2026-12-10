@@ -182,7 +182,7 @@ export function renderSwamp() {
 <title>${title}</title>
 <style>${SWAMP_CSS}</style>
 </head>
-<body>
+<body data-knobs="hidden" class="noframe">
 <div id="stage"><div id="frame"></div></div>
 <main>
 <section>
@@ -207,7 +207,7 @@ export function renderSwamp() {
 </ol>
 </section>
 <section>
-<p><b>Pokrętła są w adresie</b> (panel po prawej): każde ustawienie zapisuje się w URL, więc skopiowany link otwiera tę samą wersję. <code>?bare=1</code> pokazuje sam kadr, <code>?frame=0</code> chowa ramkę 9:16, <code>?knobs=0</code> otwiera stronę z ukrytym panelem, <code>?place=N</code> to miejsce na kładce (bez niego każde załadowanie losuje nowe), <code>?travel=0</code> wyłącza podróż (nowe miejsce w każdym przelocie).</p>
+<p><b>Pokrętła są w adresie</b> (panel po prawej): każde ustawienie zapisuje się w URL, więc skopiowany link otwiera tę samą wersję. <code>?bare=1</code> pokazuje sam kadr, <code>?frame=1</code> pokazuje ramkę 9:16, <code>?knobs=1</code> otwiera stronę z widocznym panelem, <code>?place=N</code> to miejsce na kładce (domyślnie 826; „Inne miejsce” losuje nowe), <code>?travel=0</code> wyłącza podróż (nowe miejsce w każdym przelocie).</p>
 <p><small>Prototyp z serii „Every dot is code”, na bazie Parku (pointcloud-walk, MIT).</small></p>
 </section>
 </main>

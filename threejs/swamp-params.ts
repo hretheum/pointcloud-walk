@@ -43,7 +43,13 @@ export interface SwampParams {
   caption: CaptionMode
 }
 
-export const SWAMP_DEFAULTS: SwampParams = { tempo: 1, streak: 1.2, light: 1.1, mist: 1, ripple: 1, twist: 0.3, spirit: 1, heat: 1, life: 1, wind: 1, veg: 1, leaf: 1, bloom: 0.25, duckweed: 0.5, strands: 1, sway: 1, seed: 1, caption: 'dots' }
+// defaults tuned by Eryk on the lab page (2026-12-10, ~18:50)
+export const SWAMP_DEFAULTS: SwampParams = {
+  tempo: 0.85, streak: 2.7, light: 0.85, mist: 2.5, ripple: 1.25, twist: 0.3, spirit: 0.75, heat: 2, life: 0.35, wind: 1.5,
+  veg: 3, leaf: 1.4, bloom: 0.2, duckweed: 1, strands: 3, sway: 2.5, seed: 55, caption: 'dots',
+}
+/** the place the page starts at when the address has none (Eryk's pick, 2026-12-10) */
+export const DEFAULT_PLACE = 826
 
 export interface Range { min: number; max: number; step: number }
 
