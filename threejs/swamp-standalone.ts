@@ -1,35 +1,49 @@
-// Page of the single-file swamp prototype: a 9:16 stage that fits the window, a caption (dots drawn by the engine,
-// or plain text), and the knobs (Polish labels, values in the address). ?bare=1 shows only the stage (for frame
+// Page of the single-file swamp prototype: the scene under the whole window, a caption (dots drawn by the engine,
+// or plain text), and the knobs (Polish or English labels from <html lang>, values in the address). ?bare=1 shows only the stage (for frame
 // capture); ?capture=1 does not run the clock and exposes window.__swamp.renderAt(t) for deterministic frames.
 import { mountSwamp, CAPTIONS } from './swamp'
 import { SWAMP_DEFAULTS, SWAMP_RANGES, parseSwamp, swampQuery, type SwampParams } from './swamp-params'
 
-const LABELS: Record<string, string> = {
-  tempo: 'Tempo pętli',
-  streak: 'Smugi',
-  light: 'Światło',
-  mist: 'Mgła',
-  ripple: 'Zmarszczki na wodzie',
-  twist: 'Wir w odbiciu',
-  spirit: 'Jasność leszego',
-  heat: 'Żar oczu',
-  life: 'Życie leszego',
-  wind: 'Wiatr',
-  veg: 'Grążele (ilość)',
-  leaf: 'Wielkość liści',
-  bloom: 'Kwiaty grzybienia',
-  duckweed: 'Rzęsa wodna',
-  strands: 'Pasma roślin na wodzie',
-  sway: 'Falowanie roślin',
-  seed: 'Wariant roślinności',
+type Lang = 'pl' | 'en'
+const WORDS = {
+  pl: {
+    labels: {
+      tempo: 'Tempo pętli', streak: 'Smugi', light: 'Światło', mist: 'Mgła', ripple: 'Zmarszczki na wodzie', twist: 'Wir w odbiciu',
+      spirit: 'Jasność leszego', heat: 'Żar oczu', life: 'Życie leszego', wind: 'Wiatr', veg: 'Grążele (ilość)', leaf: 'Wielkość liści',
+      bloom: 'Kwiaty grzybienia', duckweed: 'Rzęsa wodna', strands: 'Pasma roślin na wodzie', sway: 'Falowanie roślin', seed: 'Wariant roślinności',
+    } as Record<string, string>,
+    groups: ['Ruch i światło', 'Woda i mgła', 'Leszy', 'Roślinność'], other: 'Inne',
+    canvas: 'Nocne bagno z punktów; leszy stoi na kładce tylko w odbiciu w wodzie',
+    noGl: 'Ta przeglądarka nie ma WebGL, więc scena się tu nie narysuje.',
+    show: 'Pokaż suwaki', hide: 'Ukryj suwaki',
+    captions: 'Napisy', caption: 'Napis (caption)', capModes: ['z kropek', 'zwykły tekst', 'bez napisów'],
+    play: 'Odtwórz', pause: 'Pauza', frame: 'Ramka 9:16', defaults: 'Domyślne', playback: 'Odtwarzanie i kadr',
+    another: 'Inne miejsce', journey: 'Podróż wzdłuż kładki', place: 'Miejsce na kładce', placeNo: 'Numer miejsca (place)',
+    placeNote: 'Każde załadowanie strony to inne miejsce tej samej kładki; numer jest w adresie, więc link otwiera to samo miejsce. W podróży kamera przenosi się w nowe miejsce w każdym przelocie.',
+  },
+  en: {
+    labels: {
+      tempo: 'Loop speed', streak: 'Streaks', light: 'Light', mist: 'Mist', ripple: 'Ripples on the water', twist: 'Vortex in the reflection',
+      spirit: 'Leshy brightness', heat: 'Ember eyes', life: 'Leshy life', wind: 'Wind', veg: 'Lily pads (amount)', leaf: 'Leaf size',
+      bloom: 'Water lily flowers', duckweed: 'Duckweed', strands: 'Pondweed strands', sway: 'Plant sway', seed: 'Plant variant',
+    } as Record<string, string>,
+    groups: ['Motion and light', 'Water and mist', 'Leshy', 'Plants'], other: 'Other',
+    canvas: 'A night swamp made of dots; the leshy stands on the boardwalk only in its reflection in the water',
+    noGl: 'This browser has no WebGL, so the scene cannot be drawn here.',
+    show: 'Show knobs', hide: 'Hide knobs',
+    captions: 'Captions', caption: 'Caption', capModes: ['dots', 'plain text', 'none'],
+    play: 'Play', pause: 'Pause', frame: '9:16 frame', defaults: 'Defaults', playback: 'Playback and frame',
+    another: 'Another place', journey: 'Journey along the boardwalk', place: 'Place on the boardwalk', placeNo: 'Place number (place)',
+    placeNote: 'Every load is a different place on the same boardwalk; the number is in the address, so a link opens the same place. On the journey the camera moves to a new place in every rush.',
+  },
 }
 
-/** the knobs in sections (collapsible, open by default) */
-const GROUPS: [string, (keyof typeof SWAMP_RANGES)[]][] = [
-  ['Ruch i światło', ['tempo', 'streak', 'light', 'wind']],
-  ['Woda i mgła', ['mist', 'ripple', 'twist']],
-  ['Leszy', ['spirit', 'heat', 'life']],
-  ['Roślinność', ['veg', 'leaf', 'bloom', 'duckweed', 'strands', 'sway', 'seed']],
+/** the knobs in sections (collapsible, open by default); titles come from WORDS[lang].groups */
+const GROUPS: (keyof typeof SWAMP_RANGES)[][] = [
+  ['tempo', 'streak', 'light', 'wind'],
+  ['mist', 'ripple', 'twist'],
+  ['spirit', 'heat', 'life'],
+  ['veg', 'leaf', 'bloom', 'duckweed', 'strands', 'sway', 'seed'],
 ]
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -40,6 +54,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 
 export function startSwamp(): void {
   const q = new URLSearchParams(location.search)
+  const W = WORDS[(document.documentElement.lang === 'en' ? 'en' : 'pl') as Lang]
   const bare = q.get('bare') === '1'
   const manual = q.get('capture') === '1'
   if (bare) document.body.classList.add('bare')
@@ -47,7 +62,7 @@ export function startSwamp(): void {
   const panel = document.getElementById('panel') as HTMLDivElement
   const canvas = el('canvas')
   canvas.setAttribute('role', 'img')
-  canvas.setAttribute('aria-label', 'Nocne bagno z punktów; leszy stoi na kładce tylko w odbiciu w wodzie')
+  canvas.setAttribute('aria-label', W.canvas)
   stage.append(canvas)
   // the 9:16 frame in the middle of the window: what goes to the MP4; the plain caption lives inside it
   const frame = (document.getElementById('frame') as HTMLDivElement | null) ?? stage
@@ -72,7 +87,7 @@ export function startSwamp(): void {
   const workerSource = document.getElementById('swamp-worker')?.textContent ?? undefined
   const engine = mountSwamp(canvas, () => p, { manual, place: startPlace, travel, workerSource, onPlace: showPlace })
   if (!engine) {
-    stage.append(el('p', { className: 'nogl', textContent: 'Ta przeglądarka nie ma WebGL, więc scena się tu nie narysuje.' }))
+    stage.append(el('p', { className: 'nogl', textContent: W.noGl }))
     return
   }
   ;(window as unknown as { __swamp: unknown }).__swamp = engine
@@ -98,7 +113,7 @@ export function startSwamp(): void {
     toggle.setAttribute('aria-controls', 'knobs')
     const paintKnobs = () => {
       const hidden = document.body.classList.contains('noknobs')
-      toggle.textContent = hidden ? 'Pokaż suwaki' : 'Ukryj suwaki'
+      toggle.textContent = hidden ? W.show : W.hide
       toggle.setAttribute('aria-expanded', String(!hidden))
     }
     toggle.addEventListener('click', () => {
@@ -129,9 +144,10 @@ export function startSwamp(): void {
     panel.append(d)
     return body
   }
-  const placed = new Set(GROUPS.flatMap(([, ks]) => ks))
+  const placed = new Set(GROUPS.flat())
   const extra = (Object.keys(SWAMP_RANGES) as (keyof typeof SWAMP_RANGES)[]).filter((k) => !placed.has(k))
-  const groups: [string, (keyof typeof SWAMP_RANGES)[]][] = extra.length ? [...GROUPS, ['Inne', extra]] : GROUPS
+  const groups: [string, (keyof typeof SWAMP_RANGES)[]][] = GROUPS.map((ks, i) => [W.groups[i], ks])
+  if (extra.length) groups.push([W.other, extra])
   for (const [title, keys] of groups) {
     const box = section(title)
     for (const k of keys) {
@@ -141,18 +157,18 @@ export function startSwamp(): void {
       const input = el('input', { id, type: 'range', min: String(r.min), max: String(r.max), step: String(r.step) })
       input.addEventListener('input', () => { p = { ...p, [k]: Number(input.value) }; change() })
       controls.push(() => { input.value = String(p[k]); out.textContent = String(p[k]) })
-      box.append(el('div', { className: 'knob' }, el('label', { htmlFor: id, textContent: `${LABELS[k]} (${k})` }), out, input))
+      box.append(el('div', { className: 'knob' }, el('label', { htmlFor: id, textContent: `${W.labels[k]} (${k})` }), out, input))
     }
   }
   const sel = el('select', { id: 'k-caption' })
-  for (const [v, t] of [['dots', 'z kropek'], ['plain', 'zwykły tekst'], ['off', 'bez napisów']]) sel.append(el('option', { value: v, textContent: t }))
+  for (const [v, t] of [['dots', W.capModes[0]], ['plain', W.capModes[1]], ['off', W.capModes[2]]]) sel.append(el('option', { value: v, textContent: t }))
   sel.addEventListener('change', () => { p = { ...p, caption: sel.value as SwampParams['caption'] }; change() })
   controls.push(() => (sel.value = p.caption))
-  section('Napisy').append(el('div', { className: 'knob' }, el('label', { htmlFor: 'k-caption', textContent: 'Napis (caption)' }), sel))
+  section(W.captions).append(el('div', { className: 'knob' }, el('label', { htmlFor: 'k-caption', textContent: W.caption }), sel))
   const pause = el('button', { type: 'button' })
-  const paint = () => { pause.textContent = paused ? 'Odtwórz' : 'Pauza'; pause.setAttribute('aria-pressed', String(paused)) }
+  const paint = () => { pause.textContent = paused ? W.play : W.pause; pause.setAttribute('aria-pressed', String(paused)) }
   pause.addEventListener('click', () => { paused = !paused; engine.setPaused(paused); paint() })
-  const frameBtn = el('button', { type: 'button', textContent: 'Ramka 9:16' })
+  const frameBtn = el('button', { type: 'button', textContent: W.frame })
   const paintFrame = () => frameBtn.setAttribute('aria-pressed', String(!document.body.classList.contains('noframe')))
   frameBtn.addEventListener('click', () => {
     document.body.classList.toggle('noframe')
@@ -163,20 +179,20 @@ export function startSwamp(): void {
     paintFrame()
   })
   paintFrame()
-  const reset = el('button', { type: 'button', textContent: 'Domyślne' })
+  const reset = el('button', { type: 'button', textContent: W.defaults })
   reset.addEventListener('click', () => { p = { ...SWAMP_DEFAULTS }; change() })
-  section('Odtwarzanie i kadr').append(el('div', { className: 'actions' }, pause, frameBtn, reset))
+  section(W.playback).append(el('div', { className: 'actions' }, pause, frameBtn, reset))
   // the place along the boardwalk: another one now, or a journey (a new place in every rush)
-  const other = el('button', { type: 'button', textContent: 'Inne miejsce' })
+  const other = el('button', { type: 'button', textContent: W.another })
   other.addEventListener('click', () => engine.setPlace(1 + Math.floor(Math.random() * 9999)))
-  const journey = el('button', { type: 'button', textContent: 'Podróż wzdłuż kładki' })
+  const journey = el('button', { type: 'button', textContent: W.journey })
   const paintJourney = () => journey.setAttribute('aria-pressed', String(travel))
   journey.addEventListener('click', () => { travel = !travel; engine.setTravel(travel); setAddr('travel', travel ? null : '0'); paintJourney() })
   paintJourney()
-  const placeBox = section('Miejsce na kładce')
+  const placeBox = section(W.place)
   placeBox.append(
-    el('div', { className: 'knob' }, el('span', { textContent: 'Numer miejsca (place)' }), placeOut),
-    el('p', { innerHTML: '<small>Każde załadowanie strony to inne miejsce tej samej kładki; numer jest w adresie, więc link otwiera to samo miejsce. W podróży kamera przenosi się w nowe miejsce w każdym przelocie.</small>' }),
+    el('div', { className: 'knob' }, el('span', { textContent: W.placeNo }), placeOut),
+    el('p', {}, el('small', { textContent: W.placeNote })),
     el('div', { className: 'actions' }, other, journey),
   )
   paint()
