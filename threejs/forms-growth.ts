@@ -261,7 +261,7 @@ function strands(place: Place, P: Props) {
     const tc = nk(i), tp = nk(n.parent)
     for (let k = 0; k < tc; k++) {
       const w = 0.55 + 0.25 * (k % 2)
-      seg(strandAt(n.parent, k, tp), strandAt(i, k, tc), nodes[n.parent].d, n.d, w, w * (tips[i] < 2 ? 0.6 : 1), n.under ? 10 : 0)
+      seg(strandAt(n.parent, k, tp), strandAt(i, k, tc), nodes[n.parent].d, n.d, w, w * (tips[i] < 2 ? 0.6 : 1), n.under ? 10 : n.blob ? (n.blob.kind === 'bush' ? 30 : 40) : 0)
     }
     hadd(n.p, n.d, -1)
   }
@@ -371,14 +371,14 @@ function strands(place: Place, P: Props) {
         const dot = nx * tx + ny * ty + nz * tz; nx -= tx * dot; ny -= ty * dot; nz -= tz * dot
         const l = Math.hypot(nx, ny, nz) || 1, L = 0.03 + rand() * 0.04
         const b0: V3 = [n.p[0] - tx * rand() * 0.06, n.p[1] - ty * rand() * 0.06, n.p[2] - tz * rand() * 0.06]
-        seg(b0, [b0[0] + (nx / l + tx * 0.5) * L, b0[1] + (ny / l) * L, b0[2] + (nz / l + tz * 0.5) * L], n.d, n.d + 0.15, 0.4, 0.1, 3)
+        seg(b0, [b0[0] + (nx / l + tx * 0.5) * L, b0[1] + (ny / l) * L, b0[2] + (nz / l + tz * 0.5) * L], n.d, n.d + 0.15, 0.4, 0.1, 43)
       }
     } else if (n.blob && n.sp === 'birch') {
       // birch: fine pendulous twigs hanging from the branches
-      if (rand() < 0.7 * amt) hypha(n.p, [tx * 0.5 + (rand() - 0.5) * 0.6, -0.8, tz * 0.5 + (rand() - 0.5) * 0.6], n.d, (0.12 + rand() * 0.35) * P.fine, 0.5, 2, (q: V3): V3 => [q[0], Math.max(q[1], 0.6), q[2]])
-      if (rand() < 0.35 * amt) hypha(n.p, [tx + (rand() - 0.5), ty, tz + (rand() - 0.5)], n.d, (0.15 + rand() * 0.4) * P.fine, 0.6, 1, inBlob(n.blob))
+      if (rand() < 0.7 * amt) hypha(n.p, [tx * 0.5 + (rand() - 0.5) * 0.6, -0.8, tz * 0.5 + (rand() - 0.5) * 0.6], n.d, (0.12 + rand() * 0.35) * P.fine, 0.5, 2, (q: V3): V3 => [q[0], Math.max(q[1], 0.6), q[2]], 40)
+      if (rand() < 0.35 * amt) hypha(n.p, [tx + (rand() - 0.5), ty, tz + (rand() - 0.5)], n.d, (0.15 + rand() * 0.4) * P.fine, 0.6, 1, inBlob(n.blob), 40)
     } else if (n.blob) {
-      if (rand() < 0.7 * amt) hypha(n.p, [tx + (rand() - 0.5), ty + (rand() - 0.3), tz + (rand() - 0.5)], n.d, (0.15 + rand() * 0.5) * P.fine, 0.7, 1, inBlob(n.blob))
+      if (rand() < 0.7 * amt) hypha(n.p, [tx + (rand() - 0.5), ty + (rand() - 0.3), tz + (rand() - 0.5)], n.d, (0.15 + rand() * 0.5) * P.fine, 0.7, 1, inBlob(n.blob), n.blob.kind === 'bush' ? 30 : 40)
     } else if (rand() < 0.3 * amt) {
       // trunk and pole: fine threads wrapping around
       hypha(n.p, [-tz * side, 0.4, tx * side], n.d, (0.1 + rand() * 0.25) * P.fine, 0.6, 2, free)
@@ -573,7 +573,12 @@ void main() {
 const STRAND_FRAG = /* glsl */ `
 ${GLSL_LIGHT}
 ${PALETTE}
-uniform float uGlowK;
+uniform float uGlowK; uniform float uPlantHue;
+vec3 plantCol(float s) {
+  float h = uPlantHue / 360.0 + (fract(s * 0.618) - 0.5) * 0.08;
+  vec3 c = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+  return mix(vec3(1.0), c, 0.3 + 0.1 * fract(s * 0.37)) * 0.88;
+}
 varying float vSide; varying float vCore; varying float vInt; varying vec3 vL; varying float vD; varying float vK; varying float vTip; varying float vAlong; varying float vLen; varying float vCap;
 void main() {
   float s = abs(vSide);
@@ -583,7 +588,9 @@ void main() {
   float glow = exp(-s * s * 5.0) * 0.22 * uGlowK;
   float k = (0.8 + lampLight(vL) * 0.45) * uLight * vInt * (vK < 0.5 ? 0.5 : (vK > 9.5 && vK < 10.5) ? 0.5 : 1.0);
   vec3 pc = palette(vL.y, vK);
-  if (vK > 9.5) { pc = mix(vec3(0.52, 0.66, 0.72), vec3(0.66, 0.78, 0.8), 0.15 * (vK - 10.0)); k *= vK < 10.5 ? 0.75 : 0.5; }
+  if (vK > 39.5) { pc = mix(palette(vL.y, vK - 40.0), plantCol(4.0), 0.5); if (vK < 40.5) k *= 0.5; }
+  else if (vK > 19.5) { pc = plantCol(floor(vK - 20.0 + 0.01)); if (vK > 29.5 && vK < 30.5) k *= 0.5; }
+  else if (vK > 9.5) { pc = mix(vec3(0.52, 0.66, 0.72), vec3(0.66, 0.78, 0.8), 0.15 * (vK - 10.0)); k *= vK < 10.5 ? 0.75 : 0.5; }
   else if (vK > 6.5) { pc = vec3(0.72, 0.68, 0.6); k = uLight * vInt * (0.12 + lampLight(vL) * 0.22); }
   else if (vK > 3.5) { pc = vK > 4.5 ? vec3(1.0, 0.8, 0.52) * uFlick : vec3(0.88, 0.8, 0.68); k = uLight * vInt * (vK > 5.5 ? 0.5 : vK > 4.5 ? 0.9 : 1.2); }
   vec3 col = (pc * (core + glow) * k + vec3(1.0, 0.98, 0.9) * vTip * core * 1.0) * cap;
@@ -592,7 +599,7 @@ void main() {
 const SPORE_VERT = /* glsl */ `
 attribute float g; attribute float rnd; attribute float sway; attribute float drift;
 uniform float uFront; uniform float uRetract; uniform float uPx; uniform float uBloom; uniform float uPhase; uniform float uWind;
-varying float vA; varying float vD; varying float vY; varying float vWarm;
+varying float vA; varying float vD; varying float vY; varying float vWarm; varying float vPlant;
 void main() {
   float bloom = smoothstep(g, g + 0.02, uFront);
   float lift = clamp((g - uRetract) / 0.2, 0.0, 1.0);
@@ -602,21 +609,23 @@ void main() {
   float dfade = 1.0;
   if (drift > 0.0) { float fr = fract(uPhase * 2.0 + drift); p += vec3(1.1 * fr, 0.45 * fr + 0.04 * sin(fr * 25.0 + drift * 9.0), 0.35 * fr * sin(drift * 30.0)) * (0.6 + uWind * 0.6); dfade = sin(3.14159 * fr); }
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
-  vD = -mv.z; vY = position.y; vWarm = rnd < 0.0 ? 1.0 : 0.0;
+  vD = -mv.z; vY = position.y; vWarm = rnd < 0.0 ? 1.0 : 0.0; vPlant = sway > 0.0 ? 1.0 : 0.0;
   vA = dfade * bloom * (1.0 - lift) * (rnd < 0.0 ? 0.7 + 0.3 * sin(uPhase * 6.2832 * 3.0 - rnd * 50.0) : 1.0);
   gl_PointSize = vA <= 0.001 || uBloom <= 0.0 ? 0.0 : uBloom * clamp((0.01 + rnd * 0.015) * 650.0 * uPx / vD, 1.2 * uPx, 4.0 * uPx);
   gl_Position = projectionMatrix * mv;
 }`
 const SPORE_FRAG = /* glsl */ `
 ${PALETTE}
-uniform float uLight;
-varying float vA; varying float vD; varying float vY; varying float vWarm;
+uniform float uLight; uniform float uPlantHue;
+varying float vA; varying float vD; varying float vY; varying float vWarm; varying float vPlant;
 float fogF(float d) { return exp(-d * 0.055) * smoothstep(34.0, 18.0, d); }
 void main() {
   vec2 q = gl_PointCoord - 0.5;
   float r = dot(q, q) * 4.0;
   if (r > 1.0) discard;
-  gl_FragColor = vec4(mix(palette(vY, 1.0), vec3(1.0, 0.8, 0.55), vWarm) * exp(-r * 3.5) * vA * 1.3 * uLight * fogF(vD), 1.0);
+  float h = uPlantHue / 360.0;
+  vec3 pl = mix(vec3(1.0), clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0), 0.3);
+  gl_FragColor = vec4(mix(mix(palette(vY, 1.0), pl, vPlant), vec3(1.0, 0.8, 0.55), vWarm) * exp(-r * 3.5) * vA * 1.3 * uLight * fogF(vD), 1.0);
 }`
 const GROUND_FRAG = /* glsl */ `
 ${GLSL_LIGHT}
@@ -666,7 +675,7 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
     ;(window as unknown as { __growthStats: unknown }).__growthStats = { segments: geo.segments, spores: geo.spores_n, veins: geo.veins, buildMs: Math.round(performance.now() - t0) }
     const common = {
       ...lu, uFront: { value: 0 }, uRetract: { value: 1 }, uPx: { value: 1 }, uRes: { value: [540, 960] }, uThick: { value: 1 },
-      uGlowK: { value: 1 }, uBloom: { value: 1 }, uFocus: { value: 7 }, uDof: { value: 1 }, uPhase: { value: 0 }, uWind: { value: 1 },
+      uGlowK: { value: 1 }, uBloom: { value: 1 }, uFocus: { value: 7 }, uDof: { value: 1 }, uPhase: { value: 0 }, uWind: { value: 1 }, uPlantHue: { value: 110 },
     }
     const sm = new ShaderMaterial({ side: DoubleSide, vertexShader: STRAND_VERT, fragmentShader: STRAND_FRAG, transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending, uniforms: common })
     const spm = new ShaderMaterial({ vertexShader: SPORE_VERT, fragmentShader: SPORE_FRAG, transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending, uniforms: common })
@@ -691,6 +700,7 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
       common.uBloom.value = p.bloom
       common.uDof.value = p.dof
       common.uWind.value = p.wind
+      common.uPlantHue.value = p.plantHue
       common.uPhase.value = phase
       const H = st.renderer.domElement.height
       common.uPx.value = H / 960

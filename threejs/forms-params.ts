@@ -35,6 +35,7 @@ export const FORM_KNOBS: Record<FormId, Knob[]> = {
     { key: 'under', label: 'Sieć pod ziemią (korzenie, ryzomorfy)', def: 1, min: 0, max: 3, step: 0.05, rebuild: true },
     { key: 'flora', label: 'Roślinność (gęstość)', def: 1, min: 0, max: 3, step: 0.05, rebuild: true },
     { key: 'species', label: 'Mieszanka gatunków (0 trawy i paprocie, 1 wszystkie)', def: 1, min: 0, max: 1, step: 0.05, rebuild: true },
+    { key: 'plantHue', label: 'Odcień roślin (stopnie)', def: 110, min: 0, max: 360, step: 1 },
     { key: 'wind', label: 'Wiatr (kołysanie, nasiona)', def: 1, min: 0, max: 3, step: 0.05 },
     { key: 'fine', label: 'Długość strzępek', def: 1, min: 0.3, max: 3, step: 0.05, rebuild: true },
     { key: 'curl', label: 'Skręt strzępek (szum)', def: 0.7, min: 0, max: 4, step: 0.05, rebuild: true },

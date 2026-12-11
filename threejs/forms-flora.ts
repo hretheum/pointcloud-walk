@@ -22,7 +22,11 @@ export interface FloraCtx {
 export const SPECIES = ['grass', 'fern', 'ivy', 'rosette', 'moss', 'umbel', 'bracket', 'dandelion', 'sedge', 'bramble'] as const
 
 export function addFlora(c: FloraCtx) {
-  const { place, P, rand, seg, spore } = c
+  const { place, P, rand, spore } = c
+  // plants draw in their own colour layer: kind 20 + species index (the shader tints each species slightly differently)
+  let sIdx = 0
+  const seg: FloraCtx['seg'] = (a, b, d0, d1, w0, w1, _k, s0 = 0, s1 = 0) => c.seg(a, b, d0, d1, w0, w1, 20 + sIdx, s0, s1)
+  const as = <A extends unknown[]>(i: number, f: (...a: A) => void) => (...a: A) => { sIdx = i; f(...a) }
   const k = P.flora * (0.5 + 0.5 * Math.min(1, P.detail))
   if (k <= 0) return
   const on = new Set(SPECIES.slice(0, Math.max(2, Math.round(P.species * SPECIES.length))))
@@ -193,9 +197,9 @@ export function addFlora(c: FloraCtx) {
       for (let r = 1; r <= 4; r++) {
         const rr = (R * r) / 4, pts: V3[] = []
         for (let j = 0; j <= 16; j++) { const aa = a - 1.35 + (j / 16) * 2.7; pts.push([cx + Math.cos(aa) * rr, y - 0.012 * (r / 4) ** 2, cz + Math.sin(aa) * rr]) }
-        line(pts, gb + r * 0.35, 0.4 * T, 0.38, 0.38, 2)
+        for (let j = 0; j < pts.length - 1; j++) c.seg(pts[j], pts[j + 1], gb + r * 0.35 + (j / 16) * 0.4 * T, gb + r * 0.35 + ((j + 1) / 16) * 0.4 * T, 0.38, 0.38, 2)
       }
-      for (let j = 0; j <= 8; j++) { const aa = a - 1.35 + (j / 8) * 2.7; seg([cx, y, cz], [cx + Math.cos(aa) * R, y - 0.012, cz + Math.sin(aa) * R], gb, gb + 1.2 * T, 0.28, 0.15, 3) }
+      for (let j = 0; j <= 8; j++) { const aa = a - 1.35 + (j / 8) * 2.7; c.seg([cx, y, cz], [cx + Math.cos(aa) * R, y - 0.012, cz + Math.sin(aa) * R], gb, gb + 1.2 * T, 0.28, 0.15, 3) }
     }
   }
   // dandelion clock: a stem, a sphere of pappus rays with tiny fans; some seeds let go and drift on the wind
@@ -249,18 +253,18 @@ export function addFlora(c: FloraCtx) {
     }
   }
 
-  if (on.has('grass')) cluster(30, 3, 0.15, edgePoint, (x, z, g) => tuft(x, z, g), 0.5)
-  if (on.has('sedge')) cluster(9, 3, 0.2, () => (rand() < 0.5 ? edgePoint() : vergePoint()), (x, z, g) => tuft(x, z, g, true), 0.8)
-  if (on.has('rosette')) cluster(18, 2, 0.25, edgePoint, rosette, 0.8)
-  if (on.has('dandelion')) cluster(10, 3, 0.2, edgePoint, dandelion, 2.5)
-  if (on.has('fern')) cluster(12, 3, 0.35, shadePoint, fern, 1.5)
-  if (on.has('bramble')) cluster(5, 2, 0.4, vergePoint, bramble, 1.8)
-  if (on.has('umbel')) cluster(7, 4, 0.25, vergePoint, umbel, 2)
-  if (on.has('moss')) for (const s of c.stones) if (rand() < 0.6 * k) mossAndLichen(s)
+  if (on.has('grass')) cluster(30, 3, 0.15, edgePoint, as(0, (x: number, z: number, g: number) => tuft(x, z, g)), 0.5)
+  if (on.has('sedge')) cluster(9, 3, 0.2, () => (rand() < 0.5 ? edgePoint() : vergePoint()), as(8, (x: number, z: number, g: number) => tuft(x, z, g, true)), 0.8)
+  if (on.has('rosette')) cluster(18, 2, 0.25, edgePoint, as(3, rosette), 0.8)
+  if (on.has('dandelion')) cluster(10, 3, 0.2, edgePoint, as(7, dandelion), 2.5)
+  if (on.has('fern')) cluster(12, 3, 0.35, shadePoint, as(1, fern), 1.5)
+  if (on.has('bramble')) cluster(5, 2, 0.4, vergePoint, as(9, bramble), 1.8)
+  if (on.has('umbel')) cluster(7, 4, 0.25, vergePoint, as(5, umbel), 2)
+  if (on.has('moss')) for (const s of c.stones) if (rand() < 0.6 * k) { sIdx = 4; mossAndLichen(s) }
   for (const [ti, t] of place.trees.entries()) {
     if (t.z < 1.5 || t.z > 26 || place.pathD(t.x, t.z) > 5) continue
     const g = c.arrival(t.x, t.z)
-    if (on.has('ivy') && rand() < 0.45 * k) for (let v = 0; v < 2; v++) ivy(t.x, t.z, t.r * 0.95, t.lean, 1.2 + rand() * 1.4, g + 0.5 + v)
+    if (on.has('ivy') && rand() < 0.45 * k) for (let v = 0; v < 2; v++) { sIdx = 2; ivy(t.x, t.z, t.r * 0.95, t.lean, 1.2 + rand() * 1.4, g + 0.5 + v) }
     if (on.has('bracket') && rand() < 0.35 * k && c.treeSp.get(ti) !== 'birch') brackets(t, g + 3)
     if (c.treeSp.get(ti) === 'birch') {
       // birch bark: short horizontal lenticels along the stem
@@ -268,9 +272,9 @@ export function addFlora(c: FloraCtx) {
         const a = rand() * TAU, w = 0.3 + rand() * 0.5
         const p0: V3 = [t.x + t.lean * y + Math.cos(a) * (t.r + 0.004), y, t.z + Math.sin(a) * (t.r + 0.004)]
         const p1: V3 = [t.x + t.lean * y + Math.cos(a + w) * (t.r + 0.004), y, t.z + Math.sin(a + w) * (t.r + 0.004)]
-        seg(p0, p1, g + y, g + y + 0.3, 0.35, 0.35, 3)
+        c.seg(p0, p1, g + y, g + y + 0.3, 0.35, 0.35, 43)
       }
     }
   }
-  if (on.has('ivy') && P.origin < 0.5) { const l = place.lamps[0]; ivy(l.x, l.z, 0.05, 0, 2.2, 0.6) }
+  if (on.has('ivy') && P.origin < 0.5) { const l = place.lamps[0]; sIdx = 2; ivy(l.x, l.z, 0.05, 0, 2.2, 0.6) }
 }
