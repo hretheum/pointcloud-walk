@@ -275,6 +275,63 @@ function strands(place: Place, P: Props) {
   const dTop = Math.max(dMax, G.reduce((m, v) => Math.max(m, v), 0))
   for (let i = 0; i < G.length; i++) G[i] /= dTop
   for (let i = 0; i < sg.length; i++) sg[i] /= dTop
+  // the lamps, drawn in fine strands (always visible, g = -1): a bell-shaped base, a fluted post, scroll brackets,
+  // a hexagonal lantern with hatched glass, a cap and a finial; the light is fine rays and drifting motes
+  const ALWAYS = -1
+  for (const lp of place.lamps) {
+    const X = lp.x, Z = lp.z, H = lp.h
+    const iron = (a: V3, b: V3, w = 0.55) => seg(a, b, ALWAYS, ALWAYS, w, w, 4)
+    const light = (a: V3, b: V3, w0: number, w1: number, kind = 5) => seg(a, b, ALWAYS, ALWAYS, w0, w1, kind)
+    const ring = (y: number, r: number, n: number, rot = 0) => {
+      for (let i = 0; i < n; i++) { const a0 = rot + (i / n) * TAU, a1 = rot + ((i + 1) / n) * TAU; iron([X + Math.cos(a0) * r, y, Z + Math.sin(a0) * r], [X + Math.cos(a1) * r, y, Z + Math.sin(a1) * r]) }
+    }
+    // base: rings on a bell profile, joined by profile lines
+    const prof: [number, number][] = [[0.02, 0.18], [0.08, 0.17], [0.16, 0.13], [0.26, 0.095], [0.38, 0.075], [0.5, 0.06], [0.56, 0.05]]
+    for (const [y, r] of prof) ring(y, r, 24)
+    for (let k = 0; k < 12; k++) { const a = (k / 12) * TAU; for (let j = 1; j < prof.length; j++) iron([X + Math.cos(a) * prof[j - 1][1], prof[j - 1][0], Z + Math.sin(a) * prof[j - 1][1]], [X + Math.cos(a) * prof[j][1], prof[j][0], Z + Math.sin(a) * prof[j][1]], 0.45) }
+    // fluted post
+    const top = H - 0.3
+    for (let k = 0; k < 8; k++) { const a = (k / 8) * TAU; for (let y = 0.56; y < top; y += 0.1) { const r0 = 0.04 - 0.008 * (y / top), r1 = 0.04 - 0.008 * ((y + 0.1) / top); iron([X + Math.cos(a) * r0, y, Z + Math.sin(a) * r0], [X + Math.cos(a) * r1, Math.min(top, y + 0.1), Z + Math.sin(a) * r1], 0.4) } }
+    for (const y of [1.2, top - 0.05, top]) ring(y, 0.05, 16)
+    // scroll brackets: S-curves from the post up to the lantern's bottom ring
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * TAU + 0.4, ca = Math.cos(a), sa = Math.sin(a)
+      let prev: V3 | null = null
+      for (let i = 0; i <= 24; i++) {
+        const t = i / 24, r = 0.045 + 0.1 * t + 0.035 * Math.sin(t * Math.PI * 2), y = H - 0.55 + 0.33 * t
+        const q: V3 = [X + ca * r, y, Z + sa * r]
+        if (prev) iron(prev, q, 0.45)
+        prev = q
+      }
+      // the curl at the end
+      for (let i = 0; i < 12; i++) { const t0 = (i / 12) * TAU, t1 = ((i + 1) / 12) * TAU, cr = 0.025; iron([X + ca * (0.15 + Math.cos(t0) * cr), H - 0.4 + Math.sin(t0) * cr, Z + sa * (0.15 + Math.cos(t0) * cr)], [X + ca * (0.15 + Math.cos(t1) * cr), H - 0.4 + Math.sin(t1) * cr, Z + sa * (0.15 + Math.cos(t1) * cr)], 0.35) }
+    }
+    // lantern: hexagonal frame widening upwards, hatched glass, cap and finial
+    const yb = H - 0.22, yt = H + 0.26, rb = 0.13, rt = 0.22
+    ring(yb, rb, 6, 0.26); ring(yb + 0.03, rb * 1.05, 6, 0.26); ring(yt, rt, 6, 0.26); ring(yt - 0.03, rt * 0.97, 6, 0.26)
+    for (let k = 0; k < 6; k++) {
+      const a0 = 0.26 + (k / 6) * TAU, a1 = 0.26 + ((k + 1) / 6) * TAU
+      iron([X + Math.cos(a0) * rb, yb, Z + Math.sin(a0) * rb], [X + Math.cos(a0) * rt, yt, Z + Math.sin(a0) * rt], 0.6)
+      for (let j = 1; j < 9; j++) {
+        const t = j / 9, y = yb + (yt - yb) * t, r = rb + (rt - rb) * t
+        light([X + Math.cos(a0) * r, y, Z + Math.sin(a0) * r], [X + Math.cos(a1) * r, y, Z + Math.sin(a1) * r], 0.35, 0.35)
+      }
+      iron([X + Math.cos(a0) * rt, yt, Z + Math.sin(a0) * rt], [X, yt + 0.22, Z], 0.5)
+    }
+    ring(yt + 0.1, 0.12, 12)
+    iron([X, yt + 0.22, Z], [X, yt + 0.34, Z], 0.45)
+    for (const tilt of [0, Math.PI / 2]) for (let i = 0; i < 14; i++) { const t0 = (i / 14) * TAU, t1 = ((i + 1) / 14) * TAU, r = 0.03; iron([X + Math.cos(t0) * r * Math.cos(tilt), yt + 0.37 + Math.sin(t0) * r, Z + Math.cos(t0) * r * Math.sin(tilt)], [X + Math.cos(t1) * r * Math.cos(tilt), yt + 0.37 + Math.sin(t1) * r, Z + Math.cos(t1) * r * Math.sin(tilt)], 0.35) }
+    // the light: a few hundred fine rays, a filament core and motes drifting around the lantern
+    const cy = H + 0.02
+    for (let i = 0; i < 130; i++) {
+      let dx = rand() * 2 - 1, dy = rand() * 2 - 1.3, dz = rand() * 2 - 1
+      const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l
+      const r0 = 0.24 + rand() * 0.06, r1 = 0.4 + Math.pow(rand(), 2) * 1.0
+      light([X + dx * r0, cy + dy * r0, Z + dz * r0], [X + dx * r1, cy + dy * r1, Z + dz * r1], 0.4, 0.02, 6)
+    }
+    for (let i = 0; i < 40; i++) { const a = rand() * TAU, b = rand() * TAU, r = 0.03 + rand() * 0.05; light([X, cy, Z], [X + Math.cos(a) * Math.cos(b) * r, cy + Math.sin(b) * r, Z + Math.sin(a) * Math.cos(b) * r], 0.5, 0.3, 6) }
+    for (let i = 0; i < 160; i++) { const r = 0.25 + Math.pow(rand(), 1.5) * 1.4, a = rand() * TAU, b = (rand() - 0.6) * 2; sp.push(X + Math.cos(a) * r, cy + b * r * 0.6, Z + Math.sin(a) * r); sg.push(ALWAYS); sr.push(-rand() - 0.01) }
+  }
 
   const geo = new InstancedBufferGeometry()
   geo.setAttribute('position', new Float32BufferAttribute([0, -1, 0, 0, 1, 0, 1, -1, 0, 1, 1, 0], 3))
@@ -341,43 +398,51 @@ void main() {
   float core = 1.0 - smoothstep(vCore * 0.6, vCore + 0.08, s);
   float glow = exp(-s * s * 5.0) * 0.22 * uGlowK;
   float k = (0.8 + lampLight(vL) * 0.45) * uLight * vInt * (vK < 0.5 ? 0.5 : 1.0);
-  vec3 col = (palette(vL.y, vK) * (core + glow) * k + vec3(1.0, 0.98, 0.9) * vTip * core * 1.0) * cap;
+  vec3 pc = palette(vL.y, vK);
+  if (vK > 3.5) { pc = vK > 4.5 ? vec3(1.0, 0.8, 0.52) * uFlick : vec3(0.88, 0.8, 0.68); k = uLight * vInt * (vK > 5.5 ? 0.5 : vK > 4.5 ? 0.9 : 1.2); }
+  vec3 col = (pc * (core + glow) * k + vec3(1.0, 0.98, 0.9) * vTip * core * 1.0) * cap;
   gl_FragColor = vec4(col * fogF(vD), 1.0);
 }`
 const SPORE_VERT = /* glsl */ `
 attribute float g; attribute float rnd;
 uniform float uFront; uniform float uRetract; uniform float uPx; uniform float uBloom; uniform float uPhase;
-varying float vA; varying float vD; varying float vY;
+varying float vA; varying float vD; varying float vY; varying float vWarm;
 void main() {
   float bloom = smoothstep(g, g + 0.02, uFront);
   float lift = clamp((g - uRetract) / 0.2, 0.0, 1.0);
   vec3 p = position + vec3(sin(rnd * 40.0 + uPhase * 6.2832) * 0.05, 0.0, cos(rnd * 31.0 + uPhase * 6.2832) * 0.05);
   p += vec3(sin(rnd * 40.0) * 0.5, 0.8 + rnd * 1.4, cos(rnd * 31.0) * 0.5) * lift * 1.3;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
-  vD = -mv.z; vY = position.y;
-  vA = bloom * (1.0 - lift);
+  vD = -mv.z; vY = position.y; vWarm = rnd < 0.0 ? 1.0 : 0.0;
+  vA = bloom * (1.0 - lift) * (rnd < 0.0 ? 0.7 + 0.3 * sin(uPhase * 6.2832 * 3.0 - rnd * 50.0) : 1.0);
   gl_PointSize = vA <= 0.001 || uBloom <= 0.0 ? 0.0 : uBloom * clamp((0.012 + rnd * 0.02) * 700.0 * uPx / vD, 1.2 * uPx, 6.0 * uPx);
   gl_Position = projectionMatrix * mv;
 }`
 const SPORE_FRAG = /* glsl */ `
 ${PALETTE}
 uniform float uLight;
-varying float vA; varying float vD; varying float vY;
+varying float vA; varying float vD; varying float vY; varying float vWarm;
 float fogF(float d) { return exp(-d * 0.055) * smoothstep(34.0, 18.0, d); }
 void main() {
   vec2 q = gl_PointCoord - 0.5;
   float r = dot(q, q) * 4.0;
   if (r > 1.0) discard;
-  gl_FragColor = vec4(palette(vY, 1.0) * exp(-r * 3.5) * vA * 1.3 * uLight * fogF(vD), 1.0);
+  gl_FragColor = vec4(mix(palette(vY, 1.0), vec3(1.0, 0.8, 0.55), vWarm) * exp(-r * 3.5) * vA * 1.3 * uLight * fogF(vD), 1.0);
 }`
 const GROUND_FRAG = /* glsl */ `
 ${GLSL_LIGHT}
 uniform float uGlow;
 varying vec3 vL; varying float vD; varying float vPath;
+float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
+  // the ground is no longer a shaded surface: a fine stipple of grains lit by the lamp, gravel on the path
   float lit = lampLight(vL);
-  vec3 c = (vPath < 1.2 ? vec3(0.5, 0.45, 0.38) : vec3(0.22, 0.28, 0.2)) * (lit * 0.24 + 0.035);
-  c += vec3(0.14, 0.17, 0.12) * uGlow * 0.3 * (vPath < 1.2 ? 1.0 : 0.6);
+  vec2 cell = floor(vL.xz * 34.0), f = fract(vL.xz * 34.0) - 0.5;
+  vec2 jit = vec2(h21(cell), h21(cell + 7.1)) - 0.5;
+  float dd = length(f - jit * 0.6) / max(fwidth(vL.x * 34.0) + fwidth(vL.z * 34.0), 1e-3);
+  float dotv = (1.0 - smoothstep(0.35, 0.9, dd)) * step(h21(cell + 3.3), vPath < 1.2 ? 0.7 : 0.35);
+  vec3 tint = vPath < 1.2 ? vec3(0.9, 0.84, 0.74) : vec3(0.6, 0.72, 0.58);
+  vec3 c = tint * dotv * (lit * 0.32 + 0.05 + uGlow * 0.08) + vec3(0.02, 0.022, 0.02) * (lit * 0.4);
   gl_FragColor = vec4(c * fogF(vD) * uLight, 1.0);
 }`
 const GROUND_VERT = /* glsl */ `
@@ -402,9 +467,7 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
     const lu = lampUniforms(place)
     const ground = new ShaderMaterial({ vertexShader: GROUND_VERT, fragmentShader: GROUND_FRAG, uniforms: { ...lu, uGlow: { value: 0 } } })
     st.scene.add(new Mesh(m.ground, ground))
-    st.scene.add(new Mesh(m.iron, new MeshBasicMaterial({ color: 0x2b2622 })))
     const glass = new MeshBasicMaterial({ color: 0xffc87a })
-    st.scene.add(new Mesh(m.glass, glass))
     const t0 = performance.now()
     const P = { ...getProps() }
     // the quality knob scales the amount of fine hyphae; small screens start lower
@@ -422,8 +485,8 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
     halo.setAttribute('position', new Float32BufferAttribute(place.lamps.flatMap((q) => [q.x, q.h + 0.02, q.z]), 3))
     const haloMat = new ShaderMaterial({
       transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: { uFlick: lu.uFlick, uPx: common.uPx },
-      vertexShader: 'uniform float uPx; varying float vD; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_PointSize = min(900.0, 2600.0 * uPx / vD); gl_Position = projectionMatrix * mv; }',
-      fragmentShader: 'uniform float uFlick; varying float vD; void main(){ vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0; if (r > 1.0) discard; float a = (exp(-r * 6.0) * 0.55 + exp(-r * 2.2) * 0.12) * (1.0 - r) * (1.0 - r); gl_FragColor = vec4(vec3(1.0, 0.75, 0.45) * a * uFlick * exp(-vD * 0.04), 1.0); }',
+      vertexShader: 'uniform float uPx; varying float vD; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_PointSize = min(700.0, 1700.0 * uPx / vD); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform float uFlick; varying float vD; void main(){ vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0; if (r > 1.0) discard; float a = (exp(-r * 7.0) * 0.4 + exp(-r * 2.4) * 0.1) * (1.0 - r) * (1.0 - r); gl_FragColor = vec4(vec3(1.0, 0.75, 0.45) * a * uFlick * exp(-vD * 0.04), 1.0); }',
     })
     for (const o of [new Points(halo, haloMat), new Mesh(geo.geo, sm), new Points(geo.spores, spm)]) { o.frustumCulled = false; st.scene.add(o) }
     return (phase, p) => {
