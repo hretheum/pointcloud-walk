@@ -5,6 +5,15 @@ export type FormId = 'contour' | 'flow' | 'voxel' | 'growth'
 
 export interface Knob { key: string; label: string; def: number; min: number; max: number; step: number; rebuild?: boolean }
 
+/** panel sections of the growth knobs (other forms show one section) */
+export const GROUPS: Record<string, string> = {
+  loop: 'Cykl i kamera', push: 'Cykl i kamera', light: 'Cykl i kamera',
+  lamp: 'Światło', moon: 'Światło', ambient: 'Światło', shadow: 'Światło', haze: 'Światło',
+  origin: 'Grzybnia', veins: 'Grzybnia', reach: 'Grzybnia', seg: 'Grzybnia', wobble: 'Grzybnia', detail: 'Grzybnia', fine: 'Grzybnia', curl: 'Grzybnia', fuse: 'Grzybnia', seed: 'Grzybnia', mat: 'Grzybnia', under: 'Grzybnia',
+  crown: 'Rośliny', flora: 'Rośliny', species: 'Rośliny', plantHue: 'Rośliny', wind: 'Rośliny',
+  thick: 'Rysunek', glow: 'Rysunek', bloom: 'Rysunek', dof: 'Rysunek',
+}
+
 const COMMON: Knob[] = [
   { key: 'loop', label: 'Długość pętli (s)', def: 10, min: 8, max: 12, step: 0.5 },
   { key: 'light', label: 'Jasność', def: 1, min: 0.3, max: 2.5, step: 0.05 },
@@ -36,6 +45,11 @@ export const FORM_KNOBS: Record<FormId, Knob[]> = {
     { key: 'flora', label: 'Roślinność (gęstość)', def: 1, min: 0, max: 3, step: 0.05, rebuild: true },
     { key: 'species', label: 'Mieszanka gatunków (0 trawy i paprocie, 1 wszystkie)', def: 1, min: 0, max: 1, step: 0.05, rebuild: true },
     { key: 'plantHue', label: 'Odcień roślin (stopnie)', def: 110, min: 0, max: 360, step: 1 },
+    { key: 'lamp', label: 'Światło latarni', def: 1, min: 0, max: 3, step: 0.05 },
+    { key: 'moon', label: 'Księżyc (chłodny kontur)', def: 1, min: 0, max: 2, step: 0.05 },
+    { key: 'ambient', label: 'Światło rozproszone', def: 0.16, min: 0, max: 1, step: 0.01 },
+    { key: 'shadow', label: 'Cienie (pnie, korony)', def: 0.8, min: 0, max: 1, step: 0.05 },
+    { key: 'haze', label: 'Mgiełka i snopy światła', def: 1, min: 0, max: 3, step: 0.05 },
     { key: 'wind', label: 'Wiatr (kołysanie, nasiona)', def: 1, min: 0, max: 3, step: 0.05 },
     { key: 'fine', label: 'Długość strzępek', def: 1, min: 0.3, max: 3, step: 0.05, rebuild: true },
     { key: 'curl', label: 'Skręt strzępek (szum)', def: 0.7, min: 0, max: 4, step: 0.05, rebuild: true },

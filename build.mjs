@@ -235,31 +235,40 @@ export const FORMS = {
   contour: { mount: 'mountContour', title: 'Formy: poziomice', blurb: 'Aleja w parku narysowana wyłącznie poziomicami, jak mapa topograficzna. Drzewa to stosy pierścieni, ścieżka to ciemna wstęga. Dwa razy na pętlę przez scenę przechodzi płaszczyzna skanu.' },
   flow: { mount: 'mountFlow', title: 'Formy: pole przepływu', blurb: 'Aleja utkana z tysięcy płynących nici, jak linie wiatru albo wody. Nici opływają pnie, wspinają się po nich i owijają korony.' },
   voxel: { mount: 'mountVoxel', title: 'Formy: woksele', blurb: 'Aleja zbudowana z małych sześcianów. Latarnie świecą ciepło, reszta stoi w zimnym świetle księżyca.' },
-  growth: { mount: 'mountGrowth', title: 'Formy: wzrost', blurb: 'Świecąca grzybnia wychodzi spod latarni (albo z pęknięcia w ścieżce), biegnie ścieżką do korzeni drzew, wspina się po pniach i rozgałęzia w korony metodą kolonizacji przestrzeni; końce gałęzi rozkwitają kropkami, potem wszystko wraca do źródła. Pokrętła wzrostu (źródło, gęstość grzybni i koron, zasięg gałęzi, długość odcinka, krętość, ziarno, grubość, poświata, węzły) są w panelu i w adresie.' },
+  growth: { mount: 'mountGrowth', title: 'Formy: wzrost', blurb: 'Świecąca grzybnia wychodzi spod latarni, biegnie ścieżką i pod ziemią do korzeni, wspina się po pniach w korony. Wokół rośnie runo: trawy, paprocie, bluszcz, baldachy, dmuchawce, jeżyny. Wszystko oświetla latarnia (spadek z odległością, cienie od pni i koron, mgiełka ze snopami), a z góry chłodny księżyc. Potem sieć wraca do źródła' },
 }
 
 const FORMS_CSS = `
-:root{color-scheme:dark;--ink:#f2f2f2;--bg:#000}
+:root{color-scheme:dark;--ink:#f2f2f2;--bg:#000;--apla:rgba(5,5,6,.5)}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
-main{max-width:64rem;margin:0 auto;padding:16px;display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
-h1{flex:1 0 100%;margin:0;font-size:1.35rem}
-.lead{flex:1 0 100%;margin:0;max-width:42rem}
-#stage{position:relative;flex:1 1 300px;max-width:min(100%,calc(86vh * 9 / 16));aspect-ratio:9/16;background:#000;overflow:hidden}
-canvas{display:block;width:100%;height:100%}
+#stage{position:fixed;inset:0;z-index:0;background:#000;overflow:hidden;container-type:size}
+canvas{display:block;width:100vw;height:100vh}
+#frame{position:absolute;top:50%;left:50%;height:min(100cqh,calc(100cqw * 16 / 9));aspect-ratio:9/16;transform:translate(-50%,-50%);outline:1px solid rgba(242,242,242,.3);pointer-events:none;display:none}
+body.frame #frame{display:block}
 .nogl{position:absolute;inset:auto 16px 16px;margin:0}
-#panel{flex:999 1 260px;min-width:0;display:grid;gap:14px}
+main{position:relative;z-index:1;width:min(100%,26rem);padding:16px}
+main>section{background:var(--apla);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);padding:12px 16px;border-radius:6px;display:grid;gap:8px}
+h1{margin:0;font-size:1.2rem;line-height:1.25}
+p{margin:0}
+small{color:#b4b7b1}
+a{color:inherit}
+code{font:.85em ui-monospace,monospace;background:rgba(26,26,26,.8);padding:1px 4px;border-radius:3px}
+#knobs{position:fixed;z-index:2;top:16px;right:16px;bottom:16px;width:min(20rem,calc(100vw - 32px));overflow-y:auto;overscroll-behavior:contain;background:var(--apla);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);border-radius:6px;padding:56px 16px 16px}
+#knobsToggle{position:fixed;z-index:3;top:24px;right:24px;background:rgba(5,5,6,.6);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+body.noknobs #knobs{display:none}
+#panel{display:grid;gap:4px}
+#panel details{border-bottom:1px solid rgba(242,242,242,.18);padding:4px 0 10px}
+#panel summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font:600 .78rem/1.3 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase}
+#panel details>div{display:grid;gap:12px}
 .knob{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center}
 .knob input{grid-column:1 / -1;width:100%;min-height:40px}
 output{font:500 .85rem/1 ui-monospace,monospace}
-.actions{display:flex;gap:8px}
+.actions{display:flex;flex-wrap:wrap;gap:8px;padding-top:8px}
 button{min-height:44px;padding:0 16px;font:inherit;color:var(--ink);background:transparent;border:1px solid var(--ink);border-radius:4px;cursor:pointer}
 button[aria-pressed=true]{background:var(--ink);color:#000}
-footer{flex:1 0 100%;font:.85rem/1.5 ui-monospace,monospace;color:#b8b8bc}
-a{color:inherit}
-body.bare main{display:block;padding:0;max-width:none}
-body.bare h1,body.bare .lead,body.bare #panel,body.bare footer{display:none}
-body.bare #stage{max-width:none;width:min(100vw,calc(100vh * 9 / 16));margin:0 auto}
+@media (max-width:899px){#knobs{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:45vh}#knobsToggle{top:auto;bottom:calc(45vh + 16px);right:16px}body.noknobs #knobsToggle{bottom:16px}}
+body.bare main,body.bare #knobs,body.bare #knobsToggle{display:none}
 `
 
 export function renderForm(id) {
@@ -282,14 +291,16 @@ export function renderForm(id) {
 <title>${f.title}</title>
 <style>${FORMS_CSS}</style>
 </head>
-<body>
+<body class="noknobs">
+<div id="stage"><div id="frame"></div></div>
 <main>
+<section>
 <h1>${f.title}</h1>
-<p class="lead">${f.blurb} Wszystko jest kodem, bez plików i bez sieci. Pętla bez szwu, kadr 9:16. Każde ustawienie zapisuje się w adresie.</p>
-<div id="stage"></div>
-<div id="panel"></div>
-<footer>Prototyp z serii „Every dot is code”, to samo miejsce co Park. <a href="./">Wszystkie formy</a>. <code>?bare=1</code> pokazuje sam kadr.</footer>
+<p>${f.blurb} Wszystko jest kodem, bez plików i bez sieci. Pętla bez szwu.</p>
+<p><small>Pokrętła w prawym górnym rogu; każde ustawienie zapisuje się w adresie. <code>?knobs=1</code> otwiera panel, <code>?frame=1</code> pokazuje ramkę 9:16, <code>?bare=1</code> sam obraz. <a href="./">Wszystkie formy</a>.</small></p>
+</section>
 </main>
+<aside id="knobs" aria-label="Pokrętła sceny"><div id="panel"></div></aside>
 <script>
 ${js}
 </script>

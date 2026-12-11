@@ -1,6 +1,6 @@
 // The page of a generative-form prototype: a 9:16 stage, the knobs panel (every value in the address), and the capture
 // hooks: ?bare=1 shows only the stage, ?capture=1 stops the clock and exposes window.__forms.renderAt(t).
-import { FORM_KNOBS, parseForm, formQuery, type FormId } from './forms-params'
+import { FORM_KNOBS, GROUPS, parseForm, formQuery, type FormId } from './forms-params'
 import type { FormEngine, Props } from './forms-common'
 
 type Mount = (canvas: HTMLCanvasElement, getProps: () => Props, opts: { capture?: boolean }) => FormEngine | null
@@ -15,6 +15,8 @@ export function startForm(form: FormId, mount: Mount): void {
   const q = new URLSearchParams(location.search)
   const capture = q.get('capture') === '1'
   if (q.get('bare') === '1') document.body.classList.add('bare')
+  if (q.get('frame') === '1') document.body.classList.add('frame')
+  if (q.get('knobs') === '1') document.body.classList.remove('noknobs')
   const stage = document.getElementById('stage') as HTMLDivElement
   const panel = document.getElementById('panel') as HTMLDivElement
   const p = parseForm(form, q)
@@ -36,6 +38,18 @@ export function startForm(form: FormId, mount: Mount): void {
 
   const write = () => history.replaceState(null, '', '?' + formQuery(form, p, new URLSearchParams(location.search)))
   let rebuildT = 0
+  const sections = new Map<string, HTMLDivElement>()
+  const sectionOf = (name: string) => {
+    let d = sections.get(name)
+    if (!d) {
+      d = el('div')
+      const det = el('details', {}, el('summary', { textContent: name }), d)
+      det.open = sections.size === 0
+      panel.append(det)
+      sections.set(name, d)
+    }
+    return d
+  }
   for (const k of FORM_KNOBS[form]) {
     const out = el('output', { textContent: String(p[k.key]) })
     const input = el('input', { type: 'range', min: String(k.min), max: String(k.max), step: String(k.step), value: String(p[k.key]) })
@@ -46,7 +60,7 @@ export function startForm(form: FormId, mount: Mount): void {
       write()
       if (k.rebuild) { clearTimeout(rebuildT); rebuildT = window.setTimeout(remount, 250) }
     })
-    panel.append(el('label', { className: 'knob' }, el('span', { textContent: k.label }), out, input))
+    sectionOf(GROUPS[k.key] && form === 'growth' ? GROUPS[k.key] : 'Pokrętła').append(el('label', { className: 'knob' }, el('span', { textContent: k.label }), out, input))
   }
   let paused = false
   const pause = el('button', { type: 'button', textContent: 'Pauza' })
@@ -54,5 +68,13 @@ export function startForm(form: FormId, mount: Mount): void {
   pause.addEventListener('click', () => { paused = !paused; engine?.setPaused(paused); pause.setAttribute('aria-pressed', String(paused)) })
   const reset = el('button', { type: 'button', textContent: 'Domyślne' })
   reset.addEventListener('click', () => { location.search = '' })
-  panel.append(el('div', { className: 'actions' }, pause, reset))
+  const frameB = el('button', { type: 'button', textContent: 'Ramka 9:16' })
+  frameB.setAttribute('aria-pressed', String(document.body.classList.contains('frame')))
+  frameB.addEventListener('click', () => { const on = document.body.classList.toggle('frame'); frameB.setAttribute('aria-pressed', String(on)) })
+  panel.append(el('div', { className: 'actions' }, pause, frameB, reset))
+  const toggle = el('button', { type: 'button', id: 'knobsToggle', textContent: 'Pokrętła' })
+  const sync = () => toggle.setAttribute('aria-expanded', String(!document.body.classList.contains('noknobs')))
+  toggle.addEventListener('click', () => { document.body.classList.toggle('noknobs'); sync() })
+  sync()
+  document.body.append(toggle)
 }

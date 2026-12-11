@@ -2,12 +2,13 @@
 // every tree's root, climbs the trunks and branches into crowns (space colonization, so the canopy forms like a real
 // one), and every tip blooms into a dot. A beat of hold, then everything draws back into the lamp, leaves rising as
 // spores, and the loop starts again. The camera pushes in while it grows and drifts back while it recedes.
-import { DoubleSide, Mesh, ShaderMaterial, BufferGeometry, Float32BufferAttribute, AdditiveBlending, MeshBasicMaterial, Points, InstancedBufferGeometry, InstancedBufferAttribute } from 'three'
+import { DoubleSide, Mesh, ShaderMaterial, BufferGeometry, Float32BufferAttribute, AdditiveBlending, MeshBasicMaterial, Points, InstancedBufferGeometry, InstancedBufferAttribute, Matrix4, PlaneGeometry } from 'three'
 import { mountForm, placeMeshes, lampFlicker, lampUniforms, GLSL_LIGHT, type Props } from './forms-common'
 import { addFlora } from './forms-flora'
 import { makeRand, TAU, smoothstep, vnoise, type Place, type Blob } from './forms-place'
 
 type V3 = [number, number, number]
+const norm3 = (v: V3): V3 => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l] }
 interface Node { p: V3; parent: number; d: number; kids: number; blob?: Blob; under?: boolean; sp?: string }
 
 /** space colonization: nodes grow towards attractors until every attractor is reached or nothing grows */
@@ -510,6 +511,53 @@ function strands(place: Place, P: Props) {
     for (let i = 0; i < 160; i++) { const r = 0.25 + Math.pow(rand(), 1.5) * 1.4, a = rand() * TAU, b = (rand() - 0.6) * 2; sp.push(X + Math.cos(a) * r, cy + b * r * 0.6, Z + Math.sin(a) * r); sg.push(ALWAYS); sr.push(-rand() - 0.01) }
   }
 
+  // light visibility per segment, precomputed: towards the nearest lamp (trunks block, crowns attenuate as lace) and
+  // up towards the moon (crowns attenuate); the shader blends it in with the shadow knob
+  const Vv = new Float32Array(K.length * 2)
+  {
+    const moon = norm3([-0.35, 0.85, 0.4])
+    const occ = place.trees.map((t) => ({ t, c: t.crown, R: Math.max(t.crown.rx, t.crown.ry, t.crown.rz) }))
+    const crownDepth = (o: V3, dir: V3, len: number, skipFar: number) => {
+      let depth = 0
+      for (const { c, R } of occ) {
+        // quick reject: distance from the crown centre to the ray
+        const ox = c.cx - o[0], oy = c.cy - o[1], oz = c.cz - o[2]
+        const tc = ox * dir[0] + oy * dir[1] + oz * dir[2]
+        if (tc < -R || tc > len + R) continue
+        const px = ox - dir[0] * tc, py = oy - dir[1] * tc, pz = oz - dir[2] * tc
+        if (px * px + py * py + pz * pz > R * R) continue
+        // exact chord through the ellipsoid (scaled to 85%, the lace is not solid)
+        const ex = c.rx * 0.85, ey = c.ry * 0.85, ez = c.rz * 0.85
+        const qx = -ox / ex, qy = -oy / ey, qz = -oz / ez, dx = dir[0] / ex, dy = dir[1] / ey, dz = dir[2] / ez
+        const A2 = dx * dx + dy * dy + dz * dz, B2 = 2 * (qx * dx + qy * dy + qz * dz), C2 = qx * qx + qy * qy + qz * qz - 1
+        const disc = B2 * B2 - 4 * A2 * C2
+        if (disc <= 0) continue
+        const sq = Math.sqrt(disc), t0 = Math.max(0, (-B2 - sq) / (2 * A2)), t1 = Math.min(len, (-B2 + sq) / (2 * A2))
+        if (t1 > t0) depth += (t1 - t0) * skipFar
+      }
+      return depth
+    }
+    for (let i = 0; i < K.length; i++) {
+      const kd = K[i]
+      if ((kd >= 4 && kd < 8) || (kd >= 10 && kd < 20)) { Vv[i * 2] = 1; Vv[i * 2 + 1] = 1; continue }
+      const m: V3 = [(A[i * 3] + B[i * 3]) / 2, (A[i * 3 + 1] + B[i * 3 + 1]) / 2, (A[i * 3 + 2] + B[i * 3 + 2]) / 2]
+      const lp = place.lamps[Math.abs(m[2] - place.lamps[0].z) < Math.abs(m[2] - place.lamps[1].z) ? 0 : 1]
+      const L: V3 = [lp.x - m[0], lp.h - m[1], lp.z - m[2]], len = Math.hypot(...L) || 1
+      const dir: V3 = [L[0] / len, L[1] / len, L[2] / len]
+      let vis = Math.exp(-crownDepth(m, dir, len, 0.9))
+      // trunks block the lamp: 2D distance from the trunk axis to the ray, within the trunk's height
+      for (const { t } of occ) {
+        const ox = t.x - m[0], oz = t.z - m[2], h2 = dir[0] * dir[0] + dir[2] * dir[2]
+        if (h2 < 1e-6) continue
+        const tc = (ox * dir[0] + oz * dir[2]) / h2
+        if (tc <= 0.05 || tc >= len) continue
+        const px = ox - dir[0] * tc, pz = oz - dir[2] * tc, y = m[1] + dir[1] * tc
+        if (px * px + pz * pz < (t.r + 0.03) ** 2 && y < t.h) vis *= 0.25
+      }
+      Vv[i * 2] = vis
+      Vv[i * 2 + 1] = Math.exp(-crownDepth(m, moon, 12, 0.7))
+    }
+  }
   const geo = new InstancedBufferGeometry()
   geo.setAttribute('position', new Float32BufferAttribute([0, -1, 0, 0, 1, 0, 1, -1, 0, 1, 1, 0], 3))
   geo.setIndex([0, 1, 2, 1, 3, 2])
@@ -519,6 +567,7 @@ function strands(place: Place, P: Props) {
   geo.setAttribute('iW', new InstancedBufferAttribute(new Float32Array(W), 2))
   geo.setAttribute('iK', new InstancedBufferAttribute(new Float32Array(K), 1))
   geo.setAttribute('iS', new InstancedBufferAttribute(new Float32Array(S), 2))
+  geo.setAttribute('iV', new InstancedBufferAttribute(Vv, 2))
   geo.instanceCount = K.length
   const spores = new BufferGeometry()
   spores.setAttribute('position', new Float32BufferAttribute(sp, 3))
@@ -537,12 +586,34 @@ vec3 palette(float y, float kind) {
 }`
 
 const STRAND_VERT = /* glsl */ `
-attribute vec3 iA0; attribute vec3 iB0; attribute vec2 iG; attribute vec2 iW; attribute float iK; attribute vec2 iS;
+${GLSL_LIGHT}
+uniform float uLamp; uniform float uMoon; uniform float uAmb; uniform float uShadow; uniform float uGrowL; uniform vec3 uMoonDir;
+// Kajiya-Kay shading for thin strands: diffuse from the sine between the strand and the light, a specular band from the
+// half vector; the lamp falls off inverse-square with a soft knee, the moon is a cool rim from above and behind
+vec3 strandLight(vec3 p, vec3 T, vec2 vis, float emit) {
+  vec3 V = normalize(cameraPosition - p);
+  vec3 acc = vec3(uAmb + emit);
+  for (int i = 0; i < 2; i++) {
+    vec3 l = (i == 0 ? uLampA : uLampB) - p;
+    float d2 = dot(l, l); l *= inversesqrt(max(d2, 1e-4));
+    float att = uLamp * uGrowL * uFlick * 3.2 / (1.0 + d2 * 0.55);
+    float TL = dot(T, l), diff = sqrt(max(0.0, 1.0 - TL * TL));
+    float TH = dot(T, normalize(l + V)), spec = pow(sqrt(max(0.0, 1.0 - TH * TH)), 40.0);
+    acc += vec3(1.0, 0.72, 0.45) * att * (0.25 + 0.75 * diff + 0.5 * spec) * mix(1.0, vis.x, uShadow);
+  }
+  vec3 m = normalize(uMoonDir);
+  float TM = dot(T, m), diffM = sqrt(max(0.0, 1.0 - TM * TM));
+  float THm = dot(T, normalize(m + V)), specM = pow(sqrt(max(0.0, 1.0 - THm * THm)), 24.0);
+  acc += vec3(0.55, 0.68, 1.0) * uMoon * (0.25 * diffM + 0.9 * specM) * mix(1.0, vis.y, uShadow);
+  return acc;
+}
+varying vec3 vLight;
+attribute vec3 iA0; attribute vec3 iB0; attribute vec2 iG; attribute vec2 iW; attribute float iK; attribute vec2 iS; attribute vec2 iV;
 uniform float uWind; uniform float uPhase;
 vec3 swayOf(vec3 p, float s) { return s * uWind * 0.05 * vec3(sin(6.2832 * uPhase * 2.0 + p.x * 1.7 + p.z * 0.9), 0.0, 0.5 * sin(6.2832 * uPhase * 3.0 + p.z * 1.3 + p.x * 0.4)); }
 uniform float uFront; uniform float uRetract; uniform vec2 uRes; uniform float uPx; uniform float uThick; uniform float uGlowK;
 uniform float uFocus; uniform float uDof;
-varying float vSide; varying float vCore; varying float vInt; varying vec3 vL; varying float vD; varying float vK; varying float vTip; varying float vAlong; varying float vLen; varying float vCap;
+varying float vSide; varying float vCore; varying float vInt; varying vec3 vL; varying float vD; varying float vK; varying float vTip; varying float vAlong; varying float vLen; varying float vCap; varying vec3 vT; varying vec2 vVis;
 void main() {
   vec3 iA = iA0 + swayOf(iA0, iS.x), iB = iB0 + swayOf(iB0, iS.y);
   float f = min(uFront, uRetract);
@@ -566,6 +637,9 @@ void main() {
   cp.xy += off * 2.0 / uRes * cp.w;
   gl_Position = t <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : cp;
   vLen = length(sb - sa) * 0.5 * t; vCap = core; vAlong = endp > 0.5 ? vLen + core : -core;
+  vT = normalize(iB - iA + 1e-6); vVis = iV;
+  float emitK = iK > 39.5 ? 0.16 : iK > 19.5 ? 0.08 : 0.3;
+  vLight = strandLight(p, vT, iV, emitK);
   vSide = side; vCore = core / half_; vL = p; vD = cp.w; vK = iK;
   vInt = min(1.0, w / uPx) * (1.0 / (1.0 + blur * 0.35));
   vTip = exp(-max(f - iG.y, 0.0) * 320.0) * step(f, 1.0);
@@ -573,32 +647,36 @@ void main() {
 const STRAND_FRAG = /* glsl */ `
 ${GLSL_LIGHT}
 ${PALETTE}
-uniform float uGlowK; uniform float uPlantHue;
+
+uniform float uGlowK; uniform float uPlantHue; uniform float uLamp;
 vec3 plantCol(float s) {
   float h = uPlantHue / 360.0 + (fract(s * 0.618) - 0.5) * 0.08;
   vec3 c = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
   return mix(vec3(1.0), c, 0.3 + 0.1 * fract(s * 0.37)) * 0.88;
 }
-varying float vSide; varying float vCore; varying float vInt; varying vec3 vL; varying float vD; varying float vK; varying float vTip; varying float vAlong; varying float vLen; varying float vCap;
+varying float vSide; varying float vCore; varying float vInt; varying vec3 vL; varying float vD; varying float vK; varying float vTip; varying float vAlong; varying float vLen; varying float vCap; varying vec3 vT; varying vec2 vVis; varying vec3 vLight;
 void main() {
   float s = abs(vSide);
   // the caps of neighbouring segments overlap; ramp each cap so the overlap sums to one (no beads, no notches)
   float cap = smoothstep(-vCap, vCap, vAlong) * smoothstep(vLen + vCap, vLen - vCap, vAlong);
   float core = 1.0 - smoothstep(vCore * 0.6, vCore + 0.08, s);
   float glow = exp(-s * s * 5.0) * 0.22 * uGlowK;
-  float k = (0.8 + lampLight(vL) * 0.45) * uLight * vInt * (vK < 0.5 ? 0.5 : (vK > 9.5 && vK < 10.5) ? 0.5 : 1.0);
+  float k = uLight * vInt * (vK < 0.5 ? 0.5 : (vK > 9.5 && vK < 10.5) ? 0.5 : 1.0);
+  // emission: the mycelium glows on its own, plants and crowns much less, so the light shapes them
+  vec3 light = vLight;
   vec3 pc = palette(vL.y, vK);
   if (vK > 39.5) { pc = mix(palette(vL.y, vK - 40.0), plantCol(4.0), 0.5); if (vK < 40.5) k *= 0.5; }
   else if (vK > 19.5) { pc = plantCol(floor(vK - 20.0 + 0.01)); if (vK > 29.5 && vK < 30.5) k *= 0.5; }
-  else if (vK > 9.5) { pc = mix(vec3(0.52, 0.66, 0.72), vec3(0.66, 0.78, 0.8), 0.15 * (vK - 10.0)); k *= vK < 10.5 ? 0.75 : 0.5; }
-  else if (vK > 6.5) { pc = vec3(0.72, 0.68, 0.6); k = uLight * vInt * (0.12 + lampLight(vL) * 0.22); }
-  else if (vK > 3.5) { pc = vK > 4.5 ? vec3(1.0, 0.8, 0.52) * uFlick : vec3(0.88, 0.8, 0.68); k = uLight * vInt * (vK > 5.5 ? 0.5 : vK > 4.5 ? 0.9 : 1.2); }
-  vec3 col = (pc * (core + glow) * k + vec3(1.0, 0.98, 0.9) * vTip * core * 1.0) * cap;
+  else if (vK > 9.5) { pc = mix(vec3(0.52, 0.66, 0.72), vec3(0.66, 0.78, 0.8), 0.15 * (vK - 10.0)); k *= vK < 10.5 ? 0.75 : 0.5; light = vec3(0.9); }
+  else if (vK > 6.5) { pc = vec3(0.72, 0.68, 0.6); k = uLight * vInt * 0.35; }
+  else if (vK > 3.5) { pc = vK > 4.5 ? vec3(1.0, 0.8, 0.52) * uFlick : vec3(0.88, 0.8, 0.68); k = uLight * vInt * (vK > 5.5 ? 0.5 : vK > 4.5 ? 0.9 : 1.2); light = vec3(vK > 4.5 ? 1.0 : 0.6) + vec3(1.0, 0.75, 0.5) * 0.4 * uLamp; }
+  vec3 col = (pc * light * (core + glow) * k + vec3(1.0, 0.98, 0.9) * vTip * core * 1.0) * cap;
   gl_FragColor = vec4(col * fogF(vD), 1.0);
 }`
 const SPORE_VERT = /* glsl */ `
 attribute float g; attribute float rnd; attribute float sway; attribute float drift;
 uniform float uFront; uniform float uRetract; uniform float uPx; uniform float uBloom; uniform float uPhase; uniform float uWind;
+uniform vec3 uLampA; uniform vec3 uLampB; uniform float uLamp; uniform float uGrowL; uniform float uFlick; uniform float uAmb; varying float vLit;
 varying float vA; varying float vD; varying float vY; varying float vWarm; varying float vPlant;
 void main() {
   float bloom = smoothstep(g, g + 0.02, uFront);
@@ -611,13 +689,14 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vD = -mv.z; vY = position.y; vWarm = rnd < 0.0 ? 1.0 : 0.0; vPlant = sway > 0.0 ? 1.0 : 0.0;
   vA = dfade * bloom * (1.0 - lift) * (rnd < 0.0 ? 0.7 + 0.3 * sin(uPhase * 6.2832 * 3.0 - rnd * 50.0) : 1.0);
+  { vec3 la = uLampA - p, lb = uLampB - p; vLit = uAmb + 0.25 + uLamp * uGrowL * uFlick * (3.2 / (1.0 + dot(la, la) * 0.55) + 3.2 / (1.0 + dot(lb, lb) * 0.55)); }
   gl_PointSize = vA <= 0.001 || uBloom <= 0.0 ? 0.0 : uBloom * clamp((0.01 + rnd * 0.015) * 650.0 * uPx / vD, 1.2 * uPx, 4.0 * uPx);
   gl_Position = projectionMatrix * mv;
 }`
 const SPORE_FRAG = /* glsl */ `
 ${PALETTE}
 uniform float uLight; uniform float uPlantHue;
-varying float vA; varying float vD; varying float vY; varying float vWarm; varying float vPlant;
+varying float vA; varying float vD; varying float vY; varying float vWarm; varying float vPlant; varying float vLit;
 float fogF(float d) { return exp(-d * 0.055) * smoothstep(34.0, 18.0, d); }
 void main() {
   vec2 q = gl_PointCoord - 0.5;
@@ -625,7 +704,7 @@ void main() {
   if (r > 1.0) discard;
   float h = uPlantHue / 360.0;
   vec3 pl = mix(vec3(1.0), clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0), 0.3);
-  gl_FragColor = vec4(mix(mix(palette(vY, 1.0), pl, vPlant), vec3(1.0, 0.8, 0.55), vWarm) * exp(-r * 3.5) * vA * 1.3 * uLight * fogF(vD), 1.0);
+  gl_FragColor = vec4(mix(mix(palette(vY, 1.0), pl, vPlant), vec3(1.0, 0.8, 0.55), vWarm) * exp(-r * 3.5) * vA * 1.3 * uLight * min(vLit, 2.5) * 0.6 * fogF(vD), 1.0);
 }`
 const GROUND_FRAG = /* glsl */ `
 ${GLSL_LIGHT}
@@ -676,6 +755,7 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
     const common = {
       ...lu, uFront: { value: 0 }, uRetract: { value: 1 }, uPx: { value: 1 }, uRes: { value: [540, 960] }, uThick: { value: 1 },
       uGlowK: { value: 1 }, uBloom: { value: 1 }, uFocus: { value: 7 }, uDof: { value: 1 }, uPhase: { value: 0 }, uWind: { value: 1 }, uPlantHue: { value: 110 },
+      uLamp: { value: 1 }, uMoon: { value: 0.6 }, uAmb: { value: 0.12 }, uShadow: { value: 0.8 }, uGrowL: { value: 1 }, uMoonDir: { value: [-0.35, 0.85, 0.4] },
     }
     const sm = new ShaderMaterial({ side: DoubleSide, vertexShader: STRAND_VERT, fragmentShader: STRAND_FRAG, transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending, uniforms: common })
     const spm = new ShaderMaterial({ vertexShader: SPORE_VERT, fragmentShader: SPORE_FRAG, transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending, uniforms: common })
@@ -686,7 +766,30 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
       vertexShader: 'uniform float uPx; varying float vD; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_PointSize = min(700.0, 1700.0 * uPx / vD); gl_Position = projectionMatrix * mv; }',
       fragmentShader: 'uniform float uFlick; varying float vD; void main(){ vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0; if (r > 1.0) discard; float a = (exp(-r * 7.0) * 0.4 + exp(-r * 2.4) * 0.1) * (1.0 - r) * (1.0 - r); gl_FragColor = vec4(vec3(1.0, 0.75, 0.45) * a * uFlick * exp(-vD * 0.04), 1.0); }',
     })
-    for (const o of [new Points(halo, haloMat), new Mesh(geo.geo, sm), new Points(geo.spores, spm)]) { o.frustumCulled = false; st.scene.add(o) }
+    // haze: analytic in-scattering of each lamp's light along the view ray, broken into slow shafts
+    const haze = new ShaderMaterial({
+      transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending,
+      uniforms: { ...lu, uFlick: lu.uFlick, uGrowL: common.uGrowL, uLamp: common.uLamp, uPhase: common.uPhase, uHaze: { value: 0.6 }, uInvProj: { value: new Matrix4() }, uCamWorld: { value: new Matrix4() } },
+      vertexShader: 'varying vec2 vN; void main(){ vN = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `uniform vec3 uLampA; uniform vec3 uLampB; uniform float uFlick; uniform float uGrowL; uniform float uLamp; uniform float uPhase; uniform float uHaze; uniform mat4 uInvProj; uniform mat4 uCamWorld;
+        varying vec2 vN;
+        float scatter(vec3 o, vec3 dir, vec3 p) {
+          vec3 op = p - o; float b = dot(op, dir); float h2 = max(dot(op, op) - b * b, 0.02); float h = sqrt(h2);
+          float s = (atan((40.0 - b) / h) - atan(-b / h)) / h;
+          vec3 q = o + dir * b - p; float ang = atan(q.y, q.x + q.z);
+          float shafts = 0.65 + 0.35 * sin(ang * 11.0 + 1.5 * sin(ang * 5.0 + uPhase * 6.2832));
+          return s * shafts * exp(-max(b, 0.0) * 0.06);
+        }
+        void main() {
+          vec4 v = uInvProj * vec4(vN, 1.0, 1.0);
+          vec3 dir = normalize((uCamWorld * vec4(v.xyz / v.w, 0.0)).xyz);
+          vec3 o = cameraPosition;
+          float s = scatter(o, dir, uLampA) + scatter(o, dir, uLampB);
+          gl_FragColor = vec4(vec3(1.0, 0.72, 0.45) * s * 0.035 * uHaze * uFlick * uGrowL * uLamp, 1.0);
+        }`,
+    })
+    const hz = new Mesh(new PlaneGeometry(2, 2), haze); hz.renderOrder = 10
+    for (const o of [new Points(halo, haloMat), new Mesh(geo.geo, sm), new Points(geo.spores, spm), hz]) { o.frustumCulled = false; st.scene.add(o) }
     return (phase, p) => {
       const s = storyAt(phase)
       const flare = 1 + 0.9 * Math.exp(-Math.pow((s.clock - 0.02) / 0.04, 2)) + 0.9 * Math.exp(-Math.pow((s.clock - 0.9) / 0.03, 2))
@@ -701,6 +804,13 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
       common.uDof.value = p.dof
       common.uWind.value = p.wind
       common.uPlantHue.value = p.plantHue
+      common.uLamp.value = p.lamp
+      common.uMoon.value = p.moon
+      common.uAmb.value = p.ambient
+      common.uShadow.value = p.shadow
+      // the light grows with the network: dim while it starts, full when the alley is grown
+      common.uGrowL.value = 0.55 + 0.45 * Math.min(1, Math.max(0, Math.min(s.front, s.retract)))
+      haze.uniforms.uHaze.value = p.haze
       common.uPhase.value = phase
       const H = st.renderer.domElement.height
       common.uPx.value = H / 960
@@ -711,6 +821,9 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
       common.uFocus.value = 6.5 - 0.3 * s.cam
       st.camera.position.set(place.PX(z) + 0.35, 1.45 + 0.15 * s.cam, z)
       st.camera.lookAt(place.PX(z + 8) + 0.75, 1.2 + 1.0 * s.cam, z + 8)
+      st.camera.updateMatrixWorld()
+      haze.uniforms.uInvProj.value.copy(st.camera.projectionMatrixInverse)
+      haze.uniforms.uCamWorld.value.copy(st.camera.matrixWorld)
     }
   })
 }
