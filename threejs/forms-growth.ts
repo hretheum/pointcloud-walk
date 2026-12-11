@@ -4,10 +4,11 @@
 // spores, and the loop starts again. The camera pushes in while it grows and drifts back while it recedes.
 import { DoubleSide, Mesh, ShaderMaterial, BufferGeometry, Float32BufferAttribute, AdditiveBlending, MeshBasicMaterial, Points, InstancedBufferGeometry, InstancedBufferAttribute } from 'three'
 import { mountForm, placeMeshes, lampFlicker, lampUniforms, GLSL_LIGHT, type Props } from './forms-common'
+import { addFlora } from './forms-flora'
 import { makeRand, TAU, smoothstep, vnoise, type Place, type Blob } from './forms-place'
 
 type V3 = [number, number, number]
-interface Node { p: V3; parent: number; d: number; kids: number; blob?: Blob; under?: boolean }
+interface Node { p: V3; parent: number; d: number; kids: number; blob?: Blob; under?: boolean; sp?: string }
 
 /** space colonization: nodes grow towards attractors until every attractor is reached or nothing grows */
 function colonize(nodes: Node[], start: number, attractors: V3[], o: { infl: number; kill: number; step: number; flat?: (p: V3) => V3; iters: number; wobble?: number; rand?: () => number }) {
@@ -79,32 +80,63 @@ function buildNetwork(place: Place, P: Props) {
   }
   // a plant: a stem from the nearest ground vein up to the crown, then a crown by colonization
   const stemBase: { i: number; x: number; z: number; big: boolean }[] = []
-  const plant = (bx: number, bz: number, topY: number, lean: number, blob: Blob, nAttr: number, infl: number, step: number) => {
+  const plant = (bx: number, bz: number, topY: number, lean: number, blob: Blob, nAttr: number, infl: number, step: number,
+    o: { sp?: string; attr?: V3[]; wobble?: number; fromFrac?: number } = {}) => {
     const n = nearest([bx, 0, bz])
     let parent = n.i, d = nodes[n.i].d + n.d
     stemBase.push({ i: nodes.length, x: bx, z: bz, big: nAttr > 60 })
-    const H = topY
+    const H = topY, stem0 = nodes.length
     for (let y = 0; y <= H; y += 0.16) {
       const p: V3 = [bx + lean * y + Math.sin(y * 3.1 + bx) * 0.02, y, bz + Math.cos(y * 2.7 + bz) * 0.02]
       nodes.push({ p, parent, d, kids: 0 }); parent = nodes.length - 1; d += 0.16
     }
-    const at: V3[] = []
-    for (let i = 0; i < nAttr; i++) {
-      let ux = rand() * 2 - 1, uy = rand() * 2 - 1, uz = rand() * 2 - 1
-      const l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l
-      const r = place.blobR(blob, ux, uy, uz) * Math.pow(rand(), 0.4)
-      at.push([blob.cx + ux * blob.rx * r, blob.cy + uy * blob.ry * r, blob.cz + uz * blob.rz * r])
+    let at = o.attr
+    if (!at) {
+      at = []
+      for (let i = 0; i < nAttr; i++) {
+        let ux = rand() * 2 - 1, uy = rand() * 2 - 1, uz = rand() * 2 - 1
+        const l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l
+        const r = place.blobR(blob, ux, uy, uz) * Math.pow(rand(), 0.4)
+        at.push([blob.cx + ux * blob.rx * r, blob.cy + uy * blob.ry * r, blob.cz + uz * blob.rz * r])
+      }
     }
-    const from = nodes.length - 1
-    colonize(nodes, from, at, { infl, kill: step * 2, step, iters: Math.round(22 / step), ...wob })
-    for (let i = from; i < nodes.length; i++) nodes[i].blob = blob
+    // branches may leave the stem lower down (oak limbs, conifer tiers), not only from its top
+    const from = o.fromFrac !== undefined ? stem0 + Math.floor((nodes.length - 1 - stem0) * o.fromFrac) : nodes.length - 1
+    const crownFrom = nodes.length
+    colonize(nodes, from, at, { infl, kill: step * 2, step, iters: Math.round(26 / step), wobble: o.wobble ?? P.wobble, rand })
+    for (let i = crownFrom; i < nodes.length; i++) { nodes[i].blob = blob; nodes[i].sp = o.sp }
   }
-  for (const t of trees) {
+  // tree species: each has its own shape grammar (crown envelope, where limbs leave the stem, how gnarled they are)
+  const treeSp = new Map<number, string>()
+  trees.forEach((t, ti) => {
     const c = t.crown
-    // far crowns get more attractors, so they read as dense lace, not as sparse wire
     const far = 1 + Math.max(0, t.z - 8) / 12
-    plant(t.x, t.z, c.cy - c.ry * 0.55, t.lean, c, Math.round(c.rx * c.ry * c.rz * 40 * P.crown * far), P.reach, P.seg)
-  }
+    const nA = Math.round(c.rx * c.ry * c.rz * 40 * P.crown * far)
+    const r = rand(), pick = rand()
+    const sp = r < P.species * 0.7 ? (pick < 0.36 ? 'birch' : pick < 0.68 ? 'oak' : 'conifer') : 'lime'
+    treeSp.set(place.trees.indexOf(t), sp)
+    if (sp === 'birch') {
+      const bl = { ...c, rx: c.rx * 0.62, rz: c.rz * 0.62, ry: c.ry * 1.35, cy: c.cy + c.ry * 0.25, cx: t.x + t.lean * (c.cy + c.ry * 0.25) }
+      plant(t.x, t.z, c.cy + c.ry * 0.6, t.lean * 0.6, bl, Math.round(nA * 0.7), P.reach * 0.8, P.seg * 0.85, { sp, fromFrac: 0.55, wobble: P.wobble * 0.6 })
+    } else if (sp === 'oak') {
+      const bl = { ...c, rx: c.rx * 1.22, rz: c.rz * 1.2, ry: c.ry * 0.85, cy: c.cy - c.ry * 0.1 }
+      plant(t.x, t.z, c.cy - c.ry * 0.7, t.lean * 0.5, bl, Math.round(nA * 0.9), P.reach * 1.35, P.seg * 1.25, { sp, fromFrac: 0.6, wobble: Math.max(0.6, P.wobble * 4) })
+    } else if (sp === 'conifer') {
+      const base = 0.9, top = c.cy + c.ry * 1.2, R = Math.max(c.rx, c.rz) * 0.95, nT = 6 + Math.floor(rand() * 3)
+      const at: V3[] = []
+      for (let k = 0; k < nT; k++) {
+        const yk = base + (top - base) * (k / nT), Rk = R * (1 - k / nT) * (0.85 + rand() * 0.3)
+        for (let i = 0; i < Math.round(Rk * Rk * 26 * P.crown * far); i++) {
+          const a = rand() * TAU, rr = Math.sqrt(rand()) * Rk
+          at.push([t.x + Math.cos(a) * rr, yk - 0.22 * (rr / Math.max(Rk, 0.1)) + (rand() - 0.5) * 0.08, t.z + Math.sin(a) * rr])
+        }
+      }
+      const bl = { ...c, cx: t.x, cy: (base + top) / 2, rx: R, rz: R, ry: (top - base) / 2 }
+      plant(t.x, t.z, top, 0, bl, at.length, 0.75, P.seg * 0.8, { sp, attr: at, fromFrac: 0.25, wobble: Math.max(0.3, P.wobble * 2) })
+    } else {
+      plant(t.x, t.z, c.cy - c.ry * 0.55, t.lean, c, nA, P.reach, P.seg, { sp })
+    }
+  })
   for (const b of bushes) plant(b.cx, b.cz, 0.08, 0, b, Math.round(b.rx * b.ry * b.rz * 70 * P.crown), P.reach * 0.55, P.seg * 0.7)
   // the lamp itself: a few strands wind up the pole to the lantern
   if (!crack) for (let s = 0; s < 3; s++) {
@@ -170,7 +202,7 @@ function buildNetwork(place: Place, P: Props) {
   for (const n of nodes) if (n.parent >= 0) nodes[n.parent].kids++
   for (let i = nodes.length - 1; i >= 0; i--) { if (!nodes[i].kids) tips[i] += 1; if (nodes[i].parent >= 0) tips[nodes[i].parent] += tips[i] }
   const dMax = nodes.reduce((m, n) => Math.max(m, n.d), 1)
-  return { nodes, tips, dMax, onGround, origin: nodes[0].p }
+  return { nodes, tips, dMax, onGround, origin: nodes[0].p, treeSp }
 }
 
 /**
@@ -181,13 +213,13 @@ function buildNetwork(place: Place, P: Props) {
 function strands(place: Place, P: Props) {
   const rand = makeRand(P.seed * 7 + 1)
   const net = buildNetwork(place, P)
-  const { nodes, tips, dMax, onGround, origin } = net
-  const A: number[] = [], B: number[] = [], G: number[] = [], W: number[] = [], K: number[] = []
-  const seg = (a: V3, b: V3, d0: number, d1: number, w0: number, w1: number, kind: number) => {
-    A.push(a[0], a[1], a[2]); B.push(b[0], b[1], b[2]); G.push(d0, d1); W.push(w0, w1); K.push(kind)
+  const { nodes, tips, dMax, onGround, origin, treeSp } = net
+  const A: number[] = [], B: number[] = [], G: number[] = [], W: number[] = [], K: number[] = [], S: number[] = []
+  const seg = (a: V3, b: V3, d0: number, d1: number, w0: number, w1: number, kind: number, s0 = 0, s1 = 0) => {
+    A.push(a[0], a[1], a[2]); B.push(b[0], b[1], b[2]); G.push(d0, d1); W.push(w0, w1); K.push(kind); S.push(s0, s1)
   }
-  const sp: number[] = [], sg: number[] = [], sr: number[] = []
-  const spore = (p: V3, d: number, jitter: number) => { sp.push(p[0] + (rand() - 0.5) * jitter, p[1] + (rand() - 0.5) * jitter, p[2] + (rand() - 0.5) * jitter); sg.push(d); sr.push(rand()) }
+  const sp: number[] = [], sg: number[] = [], sr: number[] = [], ssw: number[] = [], sdr: number[] = []
+  const spore = (p: V3, d: number, jitter: number, sway = 0, drift = 0) => { sp.push(p[0] + (rand() - 0.5) * jitter, p[1] + (rand() - 0.5) * jitter, p[2] + (rand() - 0.5) * jitter); sg.push(d); sr.push(rand()); ssw.push(sway); sdr.push(drift) }
   // spatial hash of everything drawn so far, for fusing strands
   const CELL = 0.07
   const hash = new Map<string, { p: V3; d: number; id: number }[]>()
@@ -332,8 +364,21 @@ function strands(place: Place, P: Props) {
       const ds = Math.hypot(n.p[0] - origin[0], n.p[2] - origin[2])
       const pr = (0.12 + 0.55 * Math.exp(-ds / 5) + 0.25 * Math.min(1, tips[i] / 40)) * amt
       if (rand() < pr) hypha(n.p, [-tz * side + tx * 0.3, 0, tx * side + tz * 0.3], n.d, (0.25 + rand() * 0.9) * P.fine, 0.9, 1, onGround)
+    } else if (n.blob && n.sp === 'conifer') {
+      // conifer: every branch is a brush of short needles, so the tiers read as soft layered plates
+      if (rand() < 0.95 * Math.max(0.5, amt)) for (let q = 0; q < 7; q++) {
+        let nx = (rand() - 0.5), ny = -0.25 - rand() * 0.4, nz = (rand() - 0.5)
+        const dot = nx * tx + ny * ty + nz * tz; nx -= tx * dot; ny -= ty * dot; nz -= tz * dot
+        const l = Math.hypot(nx, ny, nz) || 1, L = 0.03 + rand() * 0.04
+        const b0: V3 = [n.p[0] - tx * rand() * 0.06, n.p[1] - ty * rand() * 0.06, n.p[2] - tz * rand() * 0.06]
+        seg(b0, [b0[0] + (nx / l + tx * 0.5) * L, b0[1] + (ny / l) * L, b0[2] + (nz / l + tz * 0.5) * L], n.d, n.d + 0.15, 0.4, 0.1, 3)
+      }
+    } else if (n.blob && n.sp === 'birch') {
+      // birch: fine pendulous twigs hanging from the branches
+      if (rand() < 0.7 * amt) hypha(n.p, [tx * 0.5 + (rand() - 0.5) * 0.6, -0.8, tz * 0.5 + (rand() - 0.5) * 0.6], n.d, (0.12 + rand() * 0.35) * P.fine, 0.5, 2, (q: V3): V3 => [q[0], Math.max(q[1], 0.6), q[2]])
+      if (rand() < 0.35 * amt) hypha(n.p, [tx + (rand() - 0.5), ty, tz + (rand() - 0.5)], n.d, (0.15 + rand() * 0.4) * P.fine, 0.6, 1, inBlob(n.blob))
     } else if (n.blob) {
-      if (rand() < 0.55 * amt) hypha(n.p, [tx + (rand() - 0.5), ty + (rand() - 0.3), tz + (rand() - 0.5)], n.d, (0.15 + rand() * 0.5) * P.fine, 0.7, 1, inBlob(n.blob))
+      if (rand() < 0.7 * amt) hypha(n.p, [tx + (rand() - 0.5), ty + (rand() - 0.3), tz + (rand() - 0.5)], n.d, (0.15 + rand() * 0.5) * P.fine, 0.7, 1, inBlob(n.blob))
     } else if (rand() < 0.3 * amt) {
       // trunk and pole: fine threads wrapping around
       hypha(n.p, [-tz * side, 0.4, tx * side], n.d, (0.1 + rand() * 0.25) * P.fine, 0.6, 2, free)
@@ -341,6 +386,7 @@ function strands(place: Place, P: Props) {
   }
   // litter on the ground (stones, fallen leaves), always there, and threads wrapping around what the mat reaches
   const groundIdx: number[] = []
+  const stones: { x: number; z: number; rx: number; rz: number; h: number; rot: number; gy: number }[] = []
   for (let i = 0; i < nodes.length; i++) if (!nodes[i].under && nodes[i].p[1] < 0.12) groundIdx.push(i)
   for (let n = 0; n < 320 * P.mat; n++) {
     const z = 1.5 + rand() * 22, x = place.PX(z) + (rand() - 0.5) * 2 * (place.pathHalf + rand() * 2.2)
@@ -351,6 +397,7 @@ function strands(place: Place, P: Props) {
     const dReach = nodes[best].d + Math.sqrt(bd)
     if (stone) {
       const rx = 0.03 + rand() * 0.06, rz = rx * (0.6 + rand() * 0.5), h = rx * (0.4 + rand() * 0.4), rot = rand() * TAU
+      stones.push({ x, z, rx, rz, h, rot, gy })
       for (const [yy, kk] of [[0.005, 1], [h * 0.6, 0.8], [h, 0.35]]) for (let i = 0; i < 14; i++) {
         const a0 = (i / 14) * TAU, a1 = ((i + 1) / 14) * TAU
         const P0 = (a: number): V3 => { const ex = Math.cos(a) * rx * kk, ez = Math.sin(a) * rz * kk; return [x + ex * Math.cos(rot) - ez * Math.sin(rot), gy + yy, z + ex * Math.sin(rot) + ez * Math.cos(rot)] }
@@ -393,6 +440,13 @@ function strands(place: Place, P: Props) {
       }
     }
   }
+  // the undergrowth: many species, each with its own shape grammar and growth
+  const arrival = (x: number, z: number) => {
+    let best = groundIdx[0], bd = Infinity
+    for (let j = 0; j < groundIdx.length; j += 2) { const q = nodes[groundIdx[j]].p, dd = (q[0] - x) ** 2 + (q[2] - z) ** 2; if (dd < bd) { bd = dd; best = groundIdx[j] } }
+    return nodes[best].d + Math.sqrt(bd)
+  }
+  addFlora({ place, P, rand, seg, spore, arrival, stones, treeSp })
   // drifting spores scattered through the crowns
   for (let i = 1; i < nodes.length; i++) if (nodes[i].blob && !nodes[i].kids && rand() < 0.8) for (let k = 0; k < 3; k++) spore(nodes[i].p, nodes[i].d, 0.35)
   const dTop = Math.max(dMax, G.reduce((m, v) => Math.max(m, v), 0))
@@ -459,16 +513,20 @@ function strands(place: Place, P: Props) {
   const geo = new InstancedBufferGeometry()
   geo.setAttribute('position', new Float32BufferAttribute([0, -1, 0, 0, 1, 0, 1, -1, 0, 1, 1, 0], 3))
   geo.setIndex([0, 1, 2, 1, 3, 2])
-  geo.setAttribute('iA', new InstancedBufferAttribute(new Float32Array(A), 3))
-  geo.setAttribute('iB', new InstancedBufferAttribute(new Float32Array(B), 3))
+  geo.setAttribute('iA0', new InstancedBufferAttribute(new Float32Array(A), 3))
+  geo.setAttribute('iB0', new InstancedBufferAttribute(new Float32Array(B), 3))
   geo.setAttribute('iG', new InstancedBufferAttribute(new Float32Array(G), 2))
   geo.setAttribute('iW', new InstancedBufferAttribute(new Float32Array(W), 2))
   geo.setAttribute('iK', new InstancedBufferAttribute(new Float32Array(K), 1))
+  geo.setAttribute('iS', new InstancedBufferAttribute(new Float32Array(S), 2))
   geo.instanceCount = K.length
   const spores = new BufferGeometry()
   spores.setAttribute('position', new Float32BufferAttribute(sp, 3))
   spores.setAttribute('g', new Float32BufferAttribute(sg, 1))
   spores.setAttribute('rnd', new Float32BufferAttribute(sr, 1))
+  while (ssw.length < sr.length) { ssw.push(0); sdr.push(0) }
+  spores.setAttribute('sway', new Float32BufferAttribute(ssw, 1))
+  spores.setAttribute('drift', new Float32BufferAttribute(sdr, 1))
   return { geo, spores, segments: K.length, spores_n: sr.length, veins: nodes.length }
 }
 
@@ -479,11 +537,14 @@ vec3 palette(float y, float kind) {
 }`
 
 const STRAND_VERT = /* glsl */ `
-attribute vec3 iA; attribute vec3 iB; attribute vec2 iG; attribute vec2 iW; attribute float iK;
+attribute vec3 iA0; attribute vec3 iB0; attribute vec2 iG; attribute vec2 iW; attribute float iK; attribute vec2 iS;
+uniform float uWind; uniform float uPhase;
+vec3 swayOf(vec3 p, float s) { return s * uWind * 0.05 * vec3(sin(6.2832 * uPhase * 2.0 + p.x * 1.7 + p.z * 0.9), 0.0, 0.5 * sin(6.2832 * uPhase * 3.0 + p.z * 1.3 + p.x * 0.4)); }
 uniform float uFront; uniform float uRetract; uniform vec2 uRes; uniform float uPx; uniform float uThick; uniform float uGlowK;
 uniform float uFocus; uniform float uDof;
 varying float vSide; varying float vCore; varying float vInt; varying vec3 vL; varying float vD; varying float vK; varying float vTip; varying float vAlong; varying float vLen; varying float vCap;
 void main() {
+  vec3 iA = iA0 + swayOf(iA0, iS.x), iB = iB0 + swayOf(iB0, iS.y);
   float f = min(uFront, uRetract);
   float t = clamp((f - iG.x) / max(iG.y - iG.x, 1e-6), 0.0, 1.0);
   vec3 b = mix(iA, iB, t);
@@ -497,7 +558,7 @@ void main() {
   vec2 n = vec2(-dir.y, dir.x);
   float w = mix(iW.x, iW.y, endp * t) * uThick * uPx * clamp(7.0 / max(cp.w, 0.6), 0.55, 1.6);
   // depth of field: strands off the focus distance get wider and fainter
-  float blur = uDof * abs(1.0 / max(cp.w, 0.3) - 1.0 / uFocus) * 26.0 * uPx;
+  float blur = min(uDof * max(1.0 / max(cp.w, 0.3) - 1.0 / (uFocus * 0.6), 0.0) * 26.0, 4.0 * uDof) * uPx;
   float core = max(w, 0.7 * uPx) * 0.5;
   float half_ = core + (1.6 * uGlowK + blur) * uPx;
   // round-ish caps: extend both ends along the strand by the half width so bends have no notches
@@ -529,17 +590,20 @@ void main() {
   gl_FragColor = vec4(col * fogF(vD), 1.0);
 }`
 const SPORE_VERT = /* glsl */ `
-attribute float g; attribute float rnd;
-uniform float uFront; uniform float uRetract; uniform float uPx; uniform float uBloom; uniform float uPhase;
+attribute float g; attribute float rnd; attribute float sway; attribute float drift;
+uniform float uFront; uniform float uRetract; uniform float uPx; uniform float uBloom; uniform float uPhase; uniform float uWind;
 varying float vA; varying float vD; varying float vY; varying float vWarm;
 void main() {
   float bloom = smoothstep(g, g + 0.02, uFront);
   float lift = clamp((g - uRetract) / 0.2, 0.0, 1.0);
   vec3 p = position + vec3(sin(rnd * 40.0 + uPhase * 6.2832) * 0.05, 0.0, cos(rnd * 31.0 + uPhase * 6.2832) * 0.05);
   p += vec3(sin(rnd * 40.0) * 0.5, 0.8 + rnd * 1.4, cos(rnd * 31.0) * 0.5) * lift * 1.3;
+  p += sway * uWind * 0.05 * vec3(sin(6.2832 * uPhase * 2.0 + position.x * 1.7 + position.z * 0.9), 0.0, 0.5 * sin(6.2832 * uPhase * 3.0 + position.z * 1.3 + position.x * 0.4));
+  float dfade = 1.0;
+  if (drift > 0.0) { float fr = fract(uPhase * 2.0 + drift); p += vec3(1.1 * fr, 0.45 * fr + 0.04 * sin(fr * 25.0 + drift * 9.0), 0.35 * fr * sin(drift * 30.0)) * (0.6 + uWind * 0.6); dfade = sin(3.14159 * fr); }
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vD = -mv.z; vY = position.y; vWarm = rnd < 0.0 ? 1.0 : 0.0;
-  vA = bloom * (1.0 - lift) * (rnd < 0.0 ? 0.7 + 0.3 * sin(uPhase * 6.2832 * 3.0 - rnd * 50.0) : 1.0);
+  vA = dfade * bloom * (1.0 - lift) * (rnd < 0.0 ? 0.7 + 0.3 * sin(uPhase * 6.2832 * 3.0 - rnd * 50.0) : 1.0);
   gl_PointSize = vA <= 0.001 || uBloom <= 0.0 ? 0.0 : uBloom * clamp((0.01 + rnd * 0.015) * 650.0 * uPx / vD, 1.2 * uPx, 4.0 * uPx);
   gl_Position = projectionMatrix * mv;
 }`
@@ -602,7 +666,7 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
     ;(window as unknown as { __growthStats: unknown }).__growthStats = { segments: geo.segments, spores: geo.spores_n, veins: geo.veins, buildMs: Math.round(performance.now() - t0) }
     const common = {
       ...lu, uFront: { value: 0 }, uRetract: { value: 1 }, uPx: { value: 1 }, uRes: { value: [540, 960] }, uThick: { value: 1 },
-      uGlowK: { value: 1 }, uBloom: { value: 1 }, uFocus: { value: 7 }, uDof: { value: 1 }, uPhase: { value: 0 },
+      uGlowK: { value: 1 }, uBloom: { value: 1 }, uFocus: { value: 7 }, uDof: { value: 1 }, uPhase: { value: 0 }, uWind: { value: 1 },
     }
     const sm = new ShaderMaterial({ side: DoubleSide, vertexShader: STRAND_VERT, fragmentShader: STRAND_FRAG, transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending, uniforms: common })
     const spm = new ShaderMaterial({ vertexShader: SPORE_VERT, fragmentShader: SPORE_FRAG, transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending, uniforms: common })
@@ -626,6 +690,7 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
       common.uGlowK.value = p.glow
       common.uBloom.value = p.bloom
       common.uDof.value = p.dof
+      common.uWind.value = p.wind
       common.uPhase.value = phase
       const H = st.renderer.domElement.height
       common.uPx.value = H / 960
