@@ -21,9 +21,21 @@ export const FORM_KNOBS: Record<FormId, Knob[]> = {
   voxel: [...COMMON,
     { key: 'size', label: 'Rozmiar wokseli (m)', def: 0.22, min: 0.12, max: 0.5, step: 0.02, rebuild: true },
     { key: 'gap', label: 'Szczelina', def: 0.08, min: 0, max: 0.4, step: 0.02 }],
-  growth: [...COMMON,
-    { key: 'reach', label: 'Zasięg wzrostu (m)', def: 19, min: 12, max: 30, step: 1 },
-    { key: 'density', label: 'Gęstość grzybni', def: 1, min: 0.3, max: 2, step: 0.1, rebuild: true }],
+  growth: [
+    { key: 'loop', label: 'Cykl: wzrost, chwila, powrót (s)', def: 12, min: 6, max: 30, step: 0.5 },
+    { key: 'light', label: 'Jasność', def: 1, min: 0.3, max: 2.5, step: 0.05 },
+    { key: 'origin', label: 'Źródło: 0 latarnia, 1 pęknięcie w ścieżce', def: 0, min: 0, max: 1, step: 1, rebuild: true },
+    { key: 'veins', label: 'Grzybnia na ziemi (gęstość)', def: 1, min: 0.2, max: 3, step: 0.1, rebuild: true },
+    { key: 'crown', label: 'Korony (punkty przyciągania)', def: 1, min: 0.2, max: 3, step: 0.1, rebuild: true },
+    { key: 'reach', label: 'Zasięg przyciągania gałęzi (m)', def: 1.3, min: 0.4, max: 3, step: 0.05, rebuild: true },
+    { key: 'seg', label: 'Długość odcinka (m)', def: 0.13, min: 0.05, max: 0.4, step: 0.01, rebuild: true },
+    { key: 'wobble', label: 'Krętość gałęzi', def: 0.15, min: 0, max: 1, step: 0.05, rebuild: true },
+    { key: 'seed', label: 'Ziarno', def: 23, min: 1, max: 99, step: 1, rebuild: true },
+    { key: 'thick', label: 'Grubość nici', def: 1, min: 0.2, max: 3, step: 0.05 },
+    { key: 'glow', label: 'Poświata nici', def: 1, min: 0, max: 3, step: 0.05 },
+    { key: 'bloom', label: 'Węzły na końcach (rozmiar)', def: 1, min: 0, max: 3, step: 0.05 },
+    { key: 'push', label: 'Najazd kamery (m)', def: 4.2, min: 0, max: 10, step: 0.1 },
+  ],
 }
 
 export function snap(raw: string | null, k: Knob): number {

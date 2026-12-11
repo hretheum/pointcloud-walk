@@ -235,7 +235,7 @@ export const FORMS = {
   contour: { mount: 'mountContour', title: 'Formy: poziomice', blurb: 'Aleja w parku narysowana wyłącznie poziomicami, jak mapa topograficzna. Drzewa to stosy pierścieni, ścieżka to ciemna wstęga. Dwa razy na pętlę przez scenę przechodzi płaszczyzna skanu.' },
   flow: { mount: 'mountFlow', title: 'Formy: pole przepływu', blurb: 'Aleja utkana z tysięcy płynących nici, jak linie wiatru albo wody. Nici opływają pnie, wspinają się po nich i owijają korony.' },
   voxel: { mount: 'mountVoxel', title: 'Formy: woksele', blurb: 'Aleja zbudowana z małych sześcianów. Latarnie świecą ciepło, reszta stoi w zimnym świetle księżyca.' },
-  growth: { mount: 'mountGrowth', title: 'Formy: wzrost', blurb: 'Grzybnia rośnie po ścieżce i drzewach, gdy kamera się zbliża, i rozsypuje się, gdy ją mija.' },
+  growth: { mount: 'mountGrowth', title: 'Formy: wzrost', blurb: 'Świecąca grzybnia wychodzi spod latarni (albo z pęknięcia w ścieżce), biegnie ścieżką do korzeni drzew, wspina się po pniach i rozgałęzia w korony metodą kolonizacji przestrzeni; końce gałęzi rozkwitają kropkami, potem wszystko wraca do źródła. Pokrętła wzrostu (źródło, gęstość grzybni i koron, zasięg gałęzi, długość odcinka, krętość, ziarno, grubość, poświata, węzły) są w panelu i w adresie.' },
 }
 
 const FORMS_CSS = `
