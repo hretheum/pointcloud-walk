@@ -2,12 +2,12 @@
 // every tree's root, climbs the trunks and branches into crowns (space colonization, so the canopy forms like a real
 // one), and every tip blooms into a dot. A beat of hold, then everything draws back into the lamp, leaves rising as
 // spores, and the loop starts again. The camera pushes in while it grows and drifts back while it recedes.
-import { DoubleSide, Mesh, ShaderMaterial, BufferGeometry, Float32BufferAttribute, AdditiveBlending, MeshBasicMaterial, Points } from 'three'
+import { DoubleSide, Mesh, ShaderMaterial, BufferGeometry, Float32BufferAttribute, AdditiveBlending, MeshBasicMaterial, Points, InstancedBufferGeometry, InstancedBufferAttribute } from 'three'
 import { mountForm, placeMeshes, lampFlicker, lampUniforms, GLSL_LIGHT, type Props } from './forms-common'
-import { makeRand, TAU, smoothstep, type Place, type Blob } from './forms-place'
+import { makeRand, TAU, smoothstep, vnoise, type Place, type Blob } from './forms-place'
 
 type V3 = [number, number, number]
-interface Node { p: V3; parent: number; d: number; kids: number }
+interface Node { p: V3; parent: number; d: number; kids: number; blob?: Blob }
 
 /** space colonization: nodes grow towards attractors until every attractor is reached or nothing grows */
 function colonize(nodes: Node[], start: number, attractors: V3[], o: { infl: number; kill: number; step: number; flat?: (p: V3) => V3; iters: number; wobble?: number; rand?: () => number }) {
@@ -93,11 +93,15 @@ function buildNetwork(place: Place, P: Props) {
       const r = place.blobR(blob, ux, uy, uz) * Math.pow(rand(), 0.4)
       at.push([blob.cx + ux * blob.rx * r, blob.cy + uy * blob.ry * r, blob.cz + uz * blob.rz * r])
     }
-    colonize(nodes, nodes.length - 1, at, { infl, kill: step * 2, step, iters: Math.round(22 / step), ...wob })
+    const from = nodes.length - 1
+    colonize(nodes, from, at, { infl, kill: step * 2, step, iters: Math.round(22 / step), ...wob })
+    for (let i = from; i < nodes.length; i++) nodes[i].blob = blob
   }
   for (const t of trees) {
     const c = t.crown
-    plant(t.x, t.z, c.cy - c.ry * 0.55, t.lean, c, Math.round(c.rx * c.ry * c.rz * 32 * P.crown), P.reach, P.seg)
+    // far crowns get more attractors, so they read as dense lace, not as sparse wire
+    const far = 1 + Math.max(0, t.z - 8) / 12
+    plant(t.x, t.z, c.cy - c.ry * 0.55, t.lean, c, Math.round(c.rx * c.ry * c.rz * 40 * P.crown * far), P.reach, P.seg)
   }
   for (const b of bushes) plant(b.cx, b.cz, 0.08, 0, b, Math.round(b.rx * b.ry * b.rz * 70 * P.crown), P.reach * 0.55, P.seg * 0.7)
   // the lamp itself: a few strands wind up the pole to the lantern
@@ -109,124 +113,231 @@ function buildNetwork(place: Place, P: Props) {
       nodes.push({ p: [lamp.x + Math.cos(a) * r, y, lamp.z + Math.sin(a) * r], parent, d, kids: 0 }); parent = nodes.length - 1; d += 0.12
     }
   }
+  // smooth the polyline kinks: each node moves towards the mean of its parent and its children
+  const kidsOf: number[][] = nodes.map(() => [])
+  nodes.forEach((n, i) => { if (n.parent >= 0) kidsOf[n.parent].push(i) })
+  for (let it = 0; it < 3; it++) {
+    const next = nodes.map((n) => n.p.slice() as V3)
+    for (let i = 1; i < nodes.length; i++) {
+      const n = nodes[i]
+      if (n.parent < 0) continue
+      const q = nodes[n.parent].p, k = kidsOf[i]
+      if (k.length !== 1) continue
+      const c = nodes[k[0]].p
+      for (let a = 0; a < 3; a++) next[i][a] = n.p[a] * 0.5 + (q[a] + c[a]) * 0.25
+      if (n.p[1] < 0.12) next[i] = onGround(next[i])
+    }
+    nodes.forEach((n, i) => { n.p = next[i] })
+  }
   // pipe model: thickness from the number of tips each node carries
   const tips = new Float32Array(nodes.length)
   for (const n of nodes) if (n.parent >= 0) nodes[n.parent].kids++
   for (let i = nodes.length - 1; i >= 0; i--) { if (!nodes[i].kids) tips[i] += 1; if (nodes[i].parent >= 0) tips[nodes[i].parent] += tips[i] }
   const dMax = nodes.reduce((m, n) => Math.max(m, n.d), 1)
-  return { nodes, tips, dMax }
+  return { nodes, tips, dMax, onGround, origin: nodes[0].p }
 }
 
-function geometries(place: Place, P: Props) {
-  const rand = makeRand(31)
-  const { nodes, tips, dMax } = buildNetwork(place, P)
-  // ribbons: 4 vertices per segment, widened in screen space in the vertex shader
-  const pa: number[] = [], pb: number[] = [], side: number[] = [], end: number[] = [], g: number[] = [], w: number[] = [], col: number[] = [], idx: number[] = []
-  for (let i = 0; i < nodes.length; i++) {
+/**
+ * The whole drawing as strand segments: the smoothed veins of the network, then fine hyphae at up to three levels that
+ * leave the veins, curl with noise, fork, fuse into loops where they meet another strand (anastomosis) and end in a
+ * budding fork; spores are the dots at the tips. Width tapers along every strand.
+ */
+function strands(place: Place, P: Props) {
+  const rand = makeRand(P.seed * 7 + 1)
+  const net = buildNetwork(place, P)
+  const { nodes, tips, dMax, onGround, origin } = net
+  const A: number[] = [], B: number[] = [], G: number[] = [], W: number[] = [], K: number[] = []
+  const seg = (a: V3, b: V3, d0: number, d1: number, w0: number, w1: number, kind: number) => {
+    A.push(a[0], a[1], a[2]); B.push(b[0], b[1], b[2]); G.push(d0, d1); W.push(w0, w1); K.push(kind)
+  }
+  const sp: number[] = [], sg: number[] = [], sr: number[] = []
+  const spore = (p: V3, d: number, jitter: number) => { sp.push(p[0] + (rand() - 0.5) * jitter, p[1] + (rand() - 0.5) * jitter, p[2] + (rand() - 0.5) * jitter); sg.push(d); sr.push(rand()) }
+  // spatial hash of everything drawn so far, for fusing strands
+  const CELL = 0.07
+  const hash = new Map<string, { p: V3; d: number; id: number }[]>()
+  const hkey = (p: V3) => Math.floor(p[0] / CELL) + ',' + Math.floor(p[1] / CELL) + ',' + Math.floor(p[2] / CELL)
+  const hadd = (p: V3, d: number, id: number) => { const k = hkey(p); let l = hash.get(k); if (!l) hash.set(k, (l = [])); l.push({ p, d, id }) }
+  const near = (p: V3, r: number, id: number) => {
+    const cx = Math.floor(p[0] / CELL), cy = Math.floor(p[1] / CELL), cz = Math.floor(p[2] / CELL)
+    for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
+      const l = hash.get(cx + x + ',' + (cy + y) + ',' + (cz + z))
+      if (!l) continue
+      for (const e of l) if (e.id !== id && Math.hypot(e.p[0] - p[0], e.p[1] - p[1], e.p[2] - p[2]) < r) return e
+    }
+    return null
+  }
+  // veins: width from the pipe model, tapering towards the tips
+  const wOf = (i: number) => Math.min(3.2, 0.55 + Math.pow(tips[i], 0.45) * 0.32)
+  for (let i = 1; i < nodes.length; i++) {
     const n = nodes[i]
     if (n.parent < 0) continue
-    // one-node side twigs on the ground read as hairs, not veins
-    if (!n.kids && n.p[1] < 0.12 && nodes[n.parent].kids > 1) continue
-    const a = nodes[n.parent].p, b = n.p
-    const stem = b[1] > 0.12 && Math.abs(b[0] - a[0]) + Math.abs(b[2] - a[2]) < 0.06
-    const width = Math.min(8, 0.7 + Math.pow(tips[i], 0.42) * 0.6) * (stem ? 1.5 : 1)
-    // one palette: warm gold at the roots turning to teal in the crowns
-    const h = smoothstep(0.1, 3.2, b[1])
-    const c = [1.0 + (0.45 - 1.0) * h, 0.82 + (1.0 - 0.82) * h, 0.5 + (0.85 - 0.5) * h]
-    const base = pa.length / 3
-    for (const [e, s] of [[0, -1], [0, 1], [1, -1], [1, 1]]) {
-      pa.push(...a); pb.push(...b); side.push(s); end.push(e)
-      g.push(nodes[n.parent].d / dMax, n.d / dMax); w.push(width); col.push(...c)
-    }
-    idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2)
+    seg(nodes[n.parent].p, n.p, nodes[n.parent].d, n.d, wOf(n.parent), wOf(i), 0)
+    hadd(n.p, n.d, -1)
   }
-  const ribbons = new BufferGeometry()
-  ribbons.setAttribute('position', new Float32BufferAttribute(pa, 3))
-  ribbons.setAttribute('pb', new Float32BufferAttribute(pb, 3))
-  ribbons.setAttribute('side', new Float32BufferAttribute(side, 1))
-  ribbons.setAttribute('endp', new Float32BufferAttribute(end, 1))
-  ribbons.setAttribute('g2', new Float32BufferAttribute(g, 2))
-  ribbons.setAttribute('width', new Float32BufferAttribute(w, 1))
-  ribbons.setAttribute('color', new Float32BufferAttribute(col, 3))
-  ribbons.setIndex(idx)
-  // blooms: a small cluster of glowing dots on every tip above the ground
-  const lp: number[] = [], lg: number[] = [], lr: number[] = [], lc: number[] = []
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i]
-    if (n.kids || n.p[1] < 0.3) continue
-    for (let k = 0; k < 9; k++) {
-      lp.push(n.p[0] + (rand() - 0.5) * 0.5, n.p[1] + (rand() - 0.5) * 0.4, n.p[2] + (rand() - 0.5) * 0.5)
-      lg.push(n.d / dMax + rand() * 0.02); lr.push(rand())
-      lc.push(...(rand() < 0.6 ? [0.42, 1, 0.62] : [0.62, 1, 0.9]))
+  // hyphae
+  let sid = 0
+  const STEP = 0.035 + 0.03 * P.fine * 0.5
+  const curl = P.curl
+  const hypha = (start: V3, dir: V3, d: number, len: number, w: number, level: number, surf: (p: V3) => V3) => {
+    const id = sid++
+    let p = start, [dx, dy, dz] = dir
+    const n0 = rand() * 100
+    const steps = Math.max(2, Math.round(len / STEP))
+    for (let i = 0; i < steps; i++) {
+      const t = i / steps
+      // curvature: a smooth noise field plus a little jitter, so the strand curls instead of zigzagging
+      const nx = vnoise(p[0] * 3 + n0, p[1] * 3, p[2] * 3) - 0.5, ny = vnoise(p[0] * 3, p[1] * 3 + n0, p[2] * 3) - 0.5, nz = vnoise(p[0] * 3, p[1] * 3, p[2] * 3 + n0) - 0.5
+      dx += nx * curl + (rand() - 0.5) * 0.15; dy += ny * curl * 0.7 + (rand() - 0.5) * 0.1; dz += nz * curl + (rand() - 0.5) * 0.15
+      const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l
+      const q = surf([p[0] + dx * STEP, p[1] + dy * STEP, p[2] + dz * STEP])
+      const w0 = w * (1 - t * 0.75), w1 = w * (1 - (t + 1 / steps) * 0.75)
+      seg(p, q, d, d + STEP, w0, w1, level)
+      d += STEP; p = q
+      if (i > 3 && i % 2 === 0) {
+        const e = near(p, P.fuse, id)
+        if (e) { seg(p, e.p, d, d + STEP, w1, w1, level); return } // anastomosis: fuse and stop
+        hadd(p, d, id)
+      }
+      if (level < 3 && rand() < 0.07 * (1 - t)) {
+        const a = (rand() < 0.5 ? -1 : 1) * (0.45 + rand() * 0.6), ca = Math.cos(a), sa = Math.sin(a)
+        hypha(p, [dx * ca - dz * sa, dy + (rand() - 0.5) * 0.4, dx * sa + dz * ca], d, (len - t * len) * (0.4 + rand() * 0.4), w1 * 0.75, level + 1, surf)
+      }
+    }
+    // the tip buds: a tiny fork and a spore
+    for (const s of [-1, 1]) {
+      const a = s * 0.5, ca = Math.cos(a), sa = Math.sin(a)
+      const q = surf([p[0] + (dx * ca - dz * sa) * STEP * 0.8, p[1] + dy * STEP * 0.8, p[2] + (dx * sa + dz * ca) * STEP * 0.8])
+      seg(p, q, d, d + STEP, w * 0.2, w * 0.1, level)
+    }
+    spore(p, d + STEP, 0.02)
+  }
+  const inBlob = (b: Blob) => (p: V3): V3 => {
+    const ux = (p[0] - b.cx) / b.rx, uy = (p[1] - b.cy) / b.ry, uz = (p[2] - b.cz) / b.rz
+    const l = Math.hypot(ux, uy, uz) || 1
+    const R = place.blobR(b, ux / l, uy / l, uz / l) * 1.08
+    if (l <= R) return p
+    const k = R / l
+    return [b.cx + ux * k * b.rx, b.cy + uy * k * b.ry, b.cz + uz * k * b.rz]
+  }
+  const free = (p: V3) => p
+  const amt = P.detail
+  for (let i = 1; i < nodes.length; i++) {
+    const n = nodes[i], par = nodes[n.parent]
+    if (!par) continue
+    let tx = n.p[0] - par.p[0], ty = n.p[1] - par.p[1], tz = n.p[2] - par.p[2]
+    const tl = Math.hypot(tx, ty, tz) || 1; tx /= tl; ty /= tl; tz /= tl
+    const side = rand() < 0.5 ? -1 : 1
+    if (n.p[1] < 0.12) {
+      // ground: dense near the source and near trunks, delicate lace further out
+      const ds = Math.hypot(n.p[0] - origin[0], n.p[2] - origin[2])
+      const pr = (0.12 + 0.55 * Math.exp(-ds / 5) + 0.25 * Math.min(1, tips[i] / 40)) * amt
+      if (rand() < pr) hypha(n.p, [-tz * side + tx * 0.3, 0, tx * side + tz * 0.3], n.d, (0.25 + rand() * 0.9) * P.fine, 0.9, 1, onGround)
+    } else if (n.blob) {
+      if (rand() < 0.55 * amt) hypha(n.p, [tx + (rand() - 0.5), ty + (rand() - 0.3), tz + (rand() - 0.5)], n.d, (0.15 + rand() * 0.5) * P.fine, 0.7, 1, inBlob(n.blob))
+    } else if (rand() < 0.3 * amt) {
+      // trunk and pole: fine threads wrapping around
+      hypha(n.p, [-tz * side, 0.4, tx * side], n.d, (0.1 + rand() * 0.25) * P.fine, 0.6, 2, free)
     }
   }
-  const leaves = new BufferGeometry()
-  leaves.setAttribute('position', new Float32BufferAttribute(lp, 3))
-  leaves.setAttribute('g', new Float32BufferAttribute(lg, 1))
-  leaves.setAttribute('rnd', new Float32BufferAttribute(lr, 1))
-  leaves.setAttribute('color', new Float32BufferAttribute(lc, 3))
-  return { ribbons, leaves, segments: idx.length / 6, tips: lr.length }
+  // drifting spores scattered through the crowns
+  for (let i = 1; i < nodes.length; i++) if (nodes[i].blob && !nodes[i].kids && rand() < 0.8) for (let k = 0; k < 3; k++) spore(nodes[i].p, nodes[i].d, 0.35)
+  const dTop = Math.max(dMax, G.reduce((m, v) => Math.max(m, v), 0))
+  for (let i = 0; i < G.length; i++) G[i] /= dTop
+  for (let i = 0; i < sg.length; i++) sg[i] /= dTop
+
+  const geo = new InstancedBufferGeometry()
+  geo.setAttribute('position', new Float32BufferAttribute([0, -1, 0, 0, 1, 0, 1, -1, 0, 1, 1, 0], 3))
+  geo.setIndex([0, 1, 2, 1, 3, 2])
+  geo.setAttribute('iA', new InstancedBufferAttribute(new Float32Array(A), 3))
+  geo.setAttribute('iB', new InstancedBufferAttribute(new Float32Array(B), 3))
+  geo.setAttribute('iG', new InstancedBufferAttribute(new Float32Array(G), 2))
+  geo.setAttribute('iW', new InstancedBufferAttribute(new Float32Array(W), 2))
+  geo.setAttribute('iK', new InstancedBufferAttribute(new Float32Array(K), 1))
+  geo.instanceCount = K.length
+  const spores = new BufferGeometry()
+  spores.setAttribute('position', new Float32BufferAttribute(sp, 3))
+  spores.setAttribute('g', new Float32BufferAttribute(sg, 1))
+  spores.setAttribute('rnd', new Float32BufferAttribute(sr, 1))
+  return { geo, spores, segments: K.length, spores_n: sr.length, veins: nodes.length }
 }
 
-const RIB_VERT = /* glsl */ `
-attribute vec3 pb; attribute float side; attribute float endp; attribute vec2 g2; attribute float width; attribute vec3 color;
-uniform float uFront; uniform float uRetract; uniform vec2 uRes; uniform float uPx; uniform float uThick;
-varying vec3 vC; varying float vSide; varying float vTip; varying vec3 vL; varying float vD;
-void main() {
-  // the segment is shown up to the growth front (and, while receding, only below the retreating front)
-  float f = min(uFront, uRetract);
-  float t = clamp((f - g2.x) / max(g2.y - g2.x, 1e-5), 0.0, 1.0);
-  vec3 b = mix(position, pb, t);
-  vec3 p = mix(position, b, endp);
-  vec4 ca = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  vec4 cb = projectionMatrix * modelViewMatrix * vec4(pb, 1.0);
-  vec4 cp = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-  vec2 dir = normalize((cb.xy / max(cb.w, 1e-3) - ca.xy / max(ca.w, 1e-3)) * uRes + 1e-6);
-  vec2 n = vec2(-dir.y, dir.x);
-  float wpx = width * uPx * clamp(13.0 / max(cp.w, 0.5), 0.45, 1.7) * 1.2 * uThick;
-  cp.xy += n * side * wpx * 2.0 / uRes * cp.w;
-  gl_Position = t <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : cp;
-  vC = color; vSide = side; vL = p; vD = cp.w;
-  vTip = exp(-max(f - g2.y, 0.0) * 60.0) * step(f, 1.0);
+const PALETTE = /* glsl */ `
+vec3 palette(float y, float kind) {
+  vec3 c = mix(vec3(1.0, 0.84, 0.6), vec3(0.66, 1.0, 0.9), smoothstep(0.1, 3.2, y));
+  return mix(c, vec3(0.95, 0.98, 0.94), 0.12 * kind);
 }`
-const RIB_FRAG = /* glsl */ `
+
+const STRAND_VERT = /* glsl */ `
+attribute vec3 iA; attribute vec3 iB; attribute vec2 iG; attribute vec2 iW; attribute float iK;
+uniform float uFront; uniform float uRetract; uniform vec2 uRes; uniform float uPx; uniform float uThick; uniform float uGlowK;
+uniform float uFocus; uniform float uDof;
+varying float vSide; varying float vCore; varying float vInt; varying vec3 vL; varying float vD; varying float vK; varying float vTip; varying float vAlong; varying float vLen; varying float vCap;
+void main() {
+  float f = min(uFront, uRetract);
+  float t = clamp((f - iG.x) / max(iG.y - iG.x, 1e-6), 0.0, 1.0);
+  vec3 b = mix(iA, iB, t);
+  float endp = position.x, side = position.y;
+  vec3 p = mix(iA, b, endp);
+  vec4 ca = projectionMatrix * modelViewMatrix * vec4(iA, 1.0);
+  vec4 cb = projectionMatrix * modelViewMatrix * vec4(iB, 1.0);
+  vec4 cp = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  vec2 sa = ca.xy / max(ca.w, 1e-3) * uRes, sb = cb.xy / max(cb.w, 1e-3) * uRes;
+  vec2 dir = normalize(sb - sa + 1e-5);
+  vec2 n = vec2(-dir.y, dir.x);
+  float w = mix(iW.x, iW.y, endp * t) * uThick * uPx * clamp(7.0 / max(cp.w, 0.6), 0.55, 1.6);
+  // depth of field: strands off the focus distance get wider and fainter
+  float blur = uDof * abs(1.0 / max(cp.w, 0.3) - 1.0 / uFocus) * 26.0 * uPx;
+  float core = max(w, 0.7 * uPx) * 0.5;
+  float half_ = core + (1.6 * uGlowK + blur) * uPx;
+  // round-ish caps: extend both ends along the strand by the half width so bends have no notches
+  vec2 off = n * side * half_ + dir * (endp * 2.0 - 1.0) * core;
+  cp.xy += off * 2.0 / uRes * cp.w;
+  gl_Position = t <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : cp;
+  vLen = length(sb - sa) * 0.5 * t; vCap = core; vAlong = endp > 0.5 ? vLen + core : -core;
+  vSide = side; vCore = core / half_; vL = p; vD = cp.w; vK = iK;
+  vInt = min(1.0, w / uPx) * (1.0 / (1.0 + blur * 0.35));
+  vTip = exp(-max(f - iG.y, 0.0) * 320.0) * step(f, 1.0);
+}`
+const STRAND_FRAG = /* glsl */ `
 ${GLSL_LIGHT}
-uniform float uDim; uniform float uGlowK;
-varying vec3 vC; varying float vSide; varying float vTip; varying vec3 vL; varying float vD;
+${PALETTE}
+uniform float uGlowK;
+varying float vSide; varying float vCore; varying float vInt; varying vec3 vL; varying float vD; varying float vK; varying float vTip; varying float vAlong; varying float vLen; varying float vCap;
 void main() {
   float s = abs(vSide);
-  float core = 1.0 - smoothstep(0.0, 0.45, s);
-  float glow = (1.0 - s) * (1.0 - s);
-  float k = (0.9 + lampLight(vL) * 0.5) * uLight * uDim;
-  vec3 col = vC * (core * 1.1 + glow * 0.45 * uGlowK) * k + vec3(1.0, 0.97, 0.85) * vTip * core * 2.2;
+  // the caps of neighbouring segments overlap; ramp each cap so the overlap sums to one (no beads, no notches)
+  float cap = smoothstep(-vCap, vCap, vAlong) * smoothstep(vLen + vCap, vLen - vCap, vAlong);
+  float core = 1.0 - smoothstep(vCore * 0.6, vCore + 0.08, s);
+  float glow = exp(-s * s * 5.0) * 0.22 * uGlowK;
+  float k = (0.8 + lampLight(vL) * 0.45) * uLight * vInt;
+  vec3 col = (palette(vL.y, vK) * (core + glow) * k + vec3(1.0, 0.98, 0.9) * vTip * core * 1.0) * cap;
   gl_FragColor = vec4(col * fogF(vD), 1.0);
 }`
-const LEAF_VERT = /* glsl */ `
-attribute float g; attribute float rnd; attribute vec3 color;
-uniform float uFront; uniform float uRetract; uniform float uPx; uniform float uBloom;
-varying vec3 vC; varying float vA; varying float vD;
+const SPORE_VERT = /* glsl */ `
+attribute float g; attribute float rnd;
+uniform float uFront; uniform float uRetract; uniform float uPx; uniform float uBloom; uniform float uPhase;
+varying float vA; varying float vD; varying float vY;
 void main() {
-  float bloom = smoothstep(g, g + 0.035, uFront);
-  // when the retreating front passes a leaf, it lets go and rises as a spore
-  float lift = clamp((g - uRetract) / 0.22, 0.0, 1.0);
-  vec3 p = position + vec3(sin(rnd * 40.0) * 0.6, 1.0 + rnd * 1.5, cos(rnd * 31.0) * 0.6) * lift * 1.4;
+  float bloom = smoothstep(g, g + 0.02, uFront);
+  float lift = clamp((g - uRetract) / 0.2, 0.0, 1.0);
+  vec3 p = position + vec3(sin(rnd * 40.0 + uPhase * 6.2832) * 0.05, 0.0, cos(rnd * 31.0 + uPhase * 6.2832) * 0.05);
+  p += vec3(sin(rnd * 40.0) * 0.5, 0.8 + rnd * 1.4, cos(rnd * 31.0) * 0.5) * lift * 1.3;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
-  vD = -mv.z;
+  vD = -mv.z; vY = position.y;
   vA = bloom * (1.0 - lift);
-  vC = color;
-  gl_PointSize = vA <= 0.001 || uBloom <= 0.0 ? 0.0 : uBloom * clamp((0.06 + rnd * 0.05) * 1200.0 * uPx / vD, 2.5, 18.0 * uPx) * (0.6 + 0.4 * bloom);
+  gl_PointSize = vA <= 0.001 || uBloom <= 0.0 ? 0.0 : uBloom * clamp((0.012 + rnd * 0.02) * 700.0 * uPx / vD, 1.2 * uPx, 6.0 * uPx);
   gl_Position = projectionMatrix * mv;
 }`
-const LEAF_FRAG = /* glsl */ `
-uniform float uLight; uniform float uDim;
-varying vec3 vC; varying float vA; varying float vD;
+const SPORE_FRAG = /* glsl */ `
+${PALETTE}
+uniform float uLight;
+varying float vA; varying float vD; varying float vY;
 float fogF(float d) { return exp(-d * 0.055) * smoothstep(34.0, 18.0, d); }
 void main() {
   vec2 q = gl_PointCoord - 0.5;
   float r = dot(q, q) * 4.0;
   if (r > 1.0) discard;
-  float a = exp(-r * 4.5) * vA;
-  gl_FragColor = vec4(vC * a * 1.1 * uLight * uDim * fogF(vD), 1.0);
+  gl_FragColor = vec4(palette(vY, 1.0) * exp(-r * 3.5) * vA * 1.3 * uLight * fogF(vD), 1.0);
 }`
 const GROUND_FRAG = /* glsl */ `
 ${GLSL_LIGHT}
@@ -234,8 +345,8 @@ uniform float uGlow;
 varying vec3 vL; varying float vD; varying float vPath;
 void main() {
   float lit = lampLight(vL);
-  vec3 c = (vPath < 1.2 ? vec3(0.5, 0.45, 0.38) : vec3(0.22, 0.28, 0.2)) * (lit * 0.26 + 0.05);
-  c += vec3(0.16, 0.2, 0.14) * uGlow * 0.45 * (vPath < 1.2 ? 1.0 : 0.6);
+  vec3 c = (vPath < 1.2 ? vec3(0.5, 0.45, 0.38) : vec3(0.22, 0.28, 0.2)) * (lit * 0.24 + 0.035);
+  c += vec3(0.14, 0.17, 0.12) * uGlow * 0.3 * (vPath < 1.2 ? 1.0 : 0.6);
   gl_FragColor = vec4(c * fogF(vD) * uLight, 1.0);
 }`
 const GROUND_VERT = /* glsl */ `
@@ -243,7 +354,7 @@ attribute float pathD;
 varying vec3 vL; varying float vD; varying float vPath;
 void main() { vL = position; vPath = pathD; vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }`
 
-/** the story clock: grow, hold, recede, a breath of dark; `offset` puts the first strands on screen at frame 0 */
+/** the cycle: grow, hold, recede, a breath of dark; the clock is offset so strands are already on screen at frame 0 */
 export function storyAt(phase: number) {
   const clock = (phase + 0.13) % 1
   const front = Math.pow(Math.min(1, clock / 0.6), 1.2) * 1.03
@@ -263,12 +374,19 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
     st.scene.add(new Mesh(m.iron, new MeshBasicMaterial({ color: 0x2b2622 })))
     const glass = new MeshBasicMaterial({ color: 0xffc87a })
     st.scene.add(new Mesh(m.glass, glass))
-    const geo = geometries(place, getProps())
-    ;(window as unknown as { __growthStats: unknown }).__growthStats = { segments: geo.segments, tips: geo.tips }
-    const common = { ...lu, uFront: { value: 0 }, uRetract: { value: 1 }, uPx: { value: 1 }, uRes: { value: [540, 960] }, uDim: { value: 1 }, uThick: { value: 1 }, uGlowK: { value: 1 }, uBloom: { value: 1 } }
-    const rib = new ShaderMaterial({ side: DoubleSide, vertexShader: RIB_VERT, fragmentShader: RIB_FRAG, transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending, uniforms: common })
-    const leaf = new ShaderMaterial({ vertexShader: LEAF_VERT, fragmentShader: LEAF_FRAG, transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending, uniforms: common })
-    // a soft halo around the lanterns, so the source reads from the first frame
+    const t0 = performance.now()
+    const P = { ...getProps() }
+    // the quality knob scales the amount of fine hyphae; small screens start lower
+    const small = Math.min(window.screen?.width || 1024, window.screen?.height || 1024) < 500
+    P.detail = P.detail * (small && !opts.capture ? 0.55 : 1)
+    const geo = strands(place, P)
+    ;(window as unknown as { __growthStats: unknown }).__growthStats = { segments: geo.segments, spores: geo.spores_n, veins: geo.veins, buildMs: Math.round(performance.now() - t0) }
+    const common = {
+      ...lu, uFront: { value: 0 }, uRetract: { value: 1 }, uPx: { value: 1 }, uRes: { value: [540, 960] }, uThick: { value: 1 },
+      uGlowK: { value: 1 }, uBloom: { value: 1 }, uFocus: { value: 7 }, uDof: { value: 1 }, uPhase: { value: 0 },
+    }
+    const sm = new ShaderMaterial({ side: DoubleSide, vertexShader: STRAND_VERT, fragmentShader: STRAND_FRAG, transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending, uniforms: common })
+    const spm = new ShaderMaterial({ vertexShader: SPORE_VERT, fragmentShader: SPORE_FRAG, transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending, uniforms: common })
     const halo = new BufferGeometry()
     halo.setAttribute('position', new Float32BufferAttribute(place.lamps.flatMap((q) => [q.x, q.h + 0.02, q.z]), 3))
     const haloMat = new ShaderMaterial({
@@ -276,12 +394,9 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
       vertexShader: 'uniform float uPx; varying float vD; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_PointSize = min(900.0, 2600.0 * uPx / vD); gl_Position = projectionMatrix * mv; }',
       fragmentShader: 'uniform float uFlick; varying float vD; void main(){ vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0; if (r > 1.0) discard; float a = (exp(-r * 6.0) * 0.55 + exp(-r * 2.2) * 0.12) * (1.0 - r) * (1.0 - r); gl_FragColor = vec4(vec3(1.0, 0.75, 0.45) * a * uFlick * exp(-vD * 0.04), 1.0); }',
     })
-    const hp = new Points(halo, haloMat); hp.frustumCulled = false; st.scene.add(hp)
-    const r = new Mesh(geo.ribbons, rib); r.frustumCulled = false; st.scene.add(r)
-    const l = new Points(geo.leaves, leaf); l.frustumCulled = false; st.scene.add(l)
+    for (const o of [new Points(halo, haloMat), new Mesh(geo.geo, sm), new Points(geo.spores, spm)]) { o.frustumCulled = false; st.scene.add(o) }
     return (phase, p) => {
       const s = storyAt(phase)
-      // the lamp flares when the growth leaves it and when everything returns into it
       const flare = 1 + 0.9 * Math.exp(-Math.pow((s.clock - 0.02) / 0.04, 2)) + 0.9 * Math.exp(-Math.pow((s.clock - 0.9) / 0.03, 2))
       const f = lampFlicker(phase) * flare
       common.uFlick.value = f
@@ -291,13 +406,15 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
       common.uThick.value = p.thick
       common.uGlowK.value = p.glow
       common.uBloom.value = p.bloom
+      common.uDof.value = p.dof
+      common.uPhase.value = phase
       const H = st.renderer.domElement.height
       common.uPx.value = H / 960
       common.uRes.value = [st.renderer.domElement.width, H]
       ground.uniforms.uGlow.value = Math.min(s.front, Math.max(0, s.retract))
       glass.color.setRGB(Math.min(1, f), Math.min(1, 0.78 * f), Math.min(1, 0.48 * f))
-      // camera: from 1 m to 5 m along the path while it grows, back while it recedes; tilts up as the canopy forms
       const z = 0.6 + p.push * s.cam
+      common.uFocus.value = 6.5 - 0.3 * s.cam
       st.camera.position.set(place.PX(z) + 0.35, 1.45 + 0.15 * s.cam, z)
       st.camera.lookAt(place.PX(z + 8) + 0.75, 1.55 + 0.9 * s.cam, z + 8)
     }
