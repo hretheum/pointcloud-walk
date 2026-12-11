@@ -129,6 +129,14 @@ function buildNetwork(place: Place, P: Props) {
     }
     nodes.forEach((n, i) => { n.p = next[i] })
   }
+  // a slow organic wobble along every vein
+  for (let i = 1; i < nodes.length; i++) {
+    const n = nodes[i], q = n.p, f = 1.7
+    const w = 0.035
+    let p: V3 = [q[0] + (vnoise(q[0] * f, q[1] * f, q[2] * f) - 0.5) * w * 2, q[1] + (vnoise(q[0] * f + 9, q[1] * f, q[2] * f) - 0.5) * w * 2, q[2] + (vnoise(q[0] * f, q[1] * f + 7, q[2] * f) - 0.5) * w * 2]
+    if (q[1] < 0.12) p = onGround(p)
+    n.p = p
+  }
   // pipe model: thickness from the number of tips each node carries
   const tips = new Float32Array(nodes.length)
   for (const n of nodes) if (n.parent >= 0) nodes[n.parent].kids++
@@ -166,12 +174,35 @@ function strands(place: Place, P: Props) {
     }
     return null
   }
-  // veins: width from the pipe model, tapering towards the tips
-  const wOf = (i: number) => Math.min(3.2, 0.55 + Math.pow(tips[i], 0.45) * 0.32)
+  // veins as braided cords: each vein is a bundle of thin strands twisting around the centre line; the number of
+  // strands follows the pipe model, so hierarchy comes from density and brightness, not from a thick line
+  const nk = (i: number) => Math.max(1, Math.min(i < 0 ? 1 : 10, Math.round(0.6 + Math.pow(tips[i], 0.5) * 0.55)))
+  const basis: [V3, V3][] = nodes.map((n, i) => {
+    const q = n.parent >= 0 ? nodes[n.parent].p : [n.p[0], n.p[1], n.p[2] - 0.1]
+    let dx = n.p[0] - q[0], dy = n.p[1] - q[1], dz = n.p[2] - q[2]
+    const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l
+    // u = dir x up (or dir x X when vertical), v = dir x u
+    let ux = -dz, uy = 0, uz = dx
+    if (Math.hypot(ux, uz) < 0.3) { ux = 0; uy = dz; uz = -dy }
+    const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul
+    return [[ux, uy, uz], [dy * uz - dz * uy, dz * ux - dx * uz, dx * uy - dy * ux]]
+  })
+  const strandAt = (i: number, k: number, total: number): V3 => {
+    const n = nodes[i], [u, v] = basis[i]
+    const R = (0.008 + 0.016 * Math.sqrt(total)) * Math.sqrt((k + 0.5) / total) * (0.8 + 0.4 * vnoise(n.d * 0.7 + k * 3.1, k, 0))
+    const ang = n.d * (2.2 + (k % 3) * 0.9) * (k % 2 ? 1 : -1) + k * 2.399 + vnoise(n.p[0] * 2 + k, n.p[1] * 2, n.p[2] * 2) * 2
+    const ground = n.p[1] < 0.12
+    const c = Math.cos(ang) * R, s2 = Math.sin(ang) * R * (ground ? 0.35 : 1)
+    return [n.p[0] + u[0] * c + v[0] * s2, n.p[1] + u[1] * c + v[1] * s2 + (ground ? Math.abs(s2) : 0), n.p[2] + u[2] * c + v[2] * s2]
+  }
   for (let i = 1; i < nodes.length; i++) {
     const n = nodes[i]
     if (n.parent < 0) continue
-    seg(nodes[n.parent].p, n.p, nodes[n.parent].d, n.d, wOf(n.parent), wOf(i), 0)
+    const tc = nk(i), tp = nk(n.parent)
+    for (let k = 0; k < tc; k++) {
+      const w = 0.55 + 0.25 * (k % 2)
+      seg(strandAt(n.parent, k, tp), strandAt(i, k, tc), nodes[n.parent].d, n.d, w, w * (tips[i] < 2 ? 0.6 : 1), 0)
+    }
     hadd(n.p, n.d, -1)
   }
   // hyphae
@@ -263,7 +294,7 @@ function strands(place: Place, P: Props) {
 
 const PALETTE = /* glsl */ `
 vec3 palette(float y, float kind) {
-  vec3 c = mix(vec3(1.0, 0.84, 0.6), vec3(0.66, 1.0, 0.9), smoothstep(0.1, 3.2, y));
+  vec3 c = mix(vec3(0.96, 0.89, 0.76), vec3(0.68, 0.98, 0.9), smoothstep(0.1, 3.2, y));
   return mix(c, vec3(0.95, 0.98, 0.94), 0.12 * kind);
 }`
 
@@ -309,7 +340,7 @@ void main() {
   float cap = smoothstep(-vCap, vCap, vAlong) * smoothstep(vLen + vCap, vLen - vCap, vAlong);
   float core = 1.0 - smoothstep(vCore * 0.6, vCore + 0.08, s);
   float glow = exp(-s * s * 5.0) * 0.22 * uGlowK;
-  float k = (0.8 + lampLight(vL) * 0.45) * uLight * vInt;
+  float k = (0.8 + lampLight(vL) * 0.45) * uLight * vInt * (vK < 0.5 ? 0.5 : 1.0);
   vec3 col = (palette(vL.y, vK) * (core + glow) * k + vec3(1.0, 0.98, 0.9) * vTip * core * 1.0) * cap;
   gl_FragColor = vec4(col * fogF(vD), 1.0);
 }`

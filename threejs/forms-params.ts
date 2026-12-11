@@ -32,7 +32,7 @@ export const FORM_KNOBS: Record<FormId, Knob[]> = {
     { key: 'wobble', label: 'Krętość gałęzi', def: 0.15, min: 0, max: 1, step: 0.05, rebuild: true },
     { key: 'detail', label: 'Jakość: ilość cienkich strzępek', def: 1, min: 0.1, max: 3, step: 0.05, rebuild: true },
     { key: 'fine', label: 'Długość strzępek', def: 1, min: 0.3, max: 3, step: 0.05, rebuild: true },
-    { key: 'curl', label: 'Skręt strzępek (szum)', def: 1.2, min: 0, max: 4, step: 0.05, rebuild: true },
+    { key: 'curl', label: 'Skręt strzępek (szum)', def: 0.7, min: 0, max: 4, step: 0.05, rebuild: true },
     { key: 'fuse', label: 'Zrastanie w pętle (m)', def: 0.04, min: 0, max: 0.15, step: 0.005, rebuild: true },
     { key: 'seed', label: 'Ziarno', def: 23, min: 1, max: 99, step: 1, rebuild: true },
     { key: 'thick', label: 'Grubość nici', def: 0.9, min: 0.2, max: 3, step: 0.05 },
