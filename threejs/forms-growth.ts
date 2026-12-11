@@ -7,7 +7,7 @@ import { mountForm, placeMeshes, lampFlicker, lampUniforms, GLSL_LIGHT, type Pro
 import { makeRand, TAU, smoothstep, vnoise, type Place, type Blob } from './forms-place'
 
 type V3 = [number, number, number]
-interface Node { p: V3; parent: number; d: number; kids: number; blob?: Blob }
+interface Node { p: V3; parent: number; d: number; kids: number; blob?: Blob; under?: boolean }
 
 /** space colonization: nodes grow towards attractors until every attractor is reached or nothing grows */
 function colonize(nodes: Node[], start: number, attractors: V3[], o: { infl: number; kill: number; step: number; flat?: (p: V3) => V3; iters: number; wobble?: number; rand?: () => number }) {
@@ -78,9 +78,11 @@ function buildNetwork(place: Place, P: Props) {
     return { i: bi, d: bd }
   }
   // a plant: a stem from the nearest ground vein up to the crown, then a crown by colonization
+  const stemBase: { i: number; x: number; z: number; big: boolean }[] = []
   const plant = (bx: number, bz: number, topY: number, lean: number, blob: Blob, nAttr: number, infl: number, step: number) => {
     const n = nearest([bx, 0, bz])
     let parent = n.i, d = nodes[n.i].d + n.d
+    stemBase.push({ i: nodes.length, x: bx, z: bz, big: nAttr > 60 })
     const H = topY
     for (let y = 0; y <= H; y += 0.16) {
       const p: V3 = [bx + lean * y + Math.sin(y * 3.1 + bx) * 0.02, y, bz + Math.cos(y * 2.7 + bz) * 0.02]
@@ -136,6 +138,32 @@ function buildNetwork(place: Place, P: Props) {
     let p: V3 = [q[0] + (vnoise(q[0] * f, q[1] * f, q[2] * f) - 0.5) * w * 2, q[1] + (vnoise(q[0] * f + 9, q[1] * f, q[2] * f) - 0.5) * w * 2, q[2] + (vnoise(q[0] * f, q[1] * f + 7, q[2] * f) - 0.5) * w * 2]
     if (q[1] < 0.12) p = onGround(p)
     n.p = p
+  }
+  // underground: root systems under every plant, then a deep net from the source that reaches the root tips
+  // (a mycorrhizal web); denser and cooler than the surface
+  if (P.under > 0) {
+    const below = (lo: number, hi: number) => (p: V3): V3 => { const g = place.groundY(p[0], p[2]); return [p[0], Math.min(g - lo, Math.max(g - hi, p[1])), p[2]] }
+    const rootTips: V3[] = []
+    for (const sb of stemBase) {
+      const gy = place.groundY(sb.x, sb.z), R = sb.big ? 1.5 : 0.6, D = sb.big ? 0.8 : 0.35
+      const at: V3[] = []
+      for (let i = 0; i < (sb.big ? 70 : 20) * P.under; i++) {
+        const a = rand() * TAU, r = Math.sqrt(rand()) * R
+        at.push([sb.x + Math.cos(a) * r, gy - 0.06 - Math.pow(rand(), 1.4) * D * (1 - 0.5 * r / R), sb.z + Math.sin(a) * r])
+      }
+      const from = nodes.length
+      colonize(nodes, sb.i, at, { infl: 0.7, kill: 0.14, step: 0.07, flat: below(0.04, 1.3), iters: 120, wobble: 0.4, rand })
+      for (let i = from; i < nodes.length; i++) { nodes[i].under = true; if ((i - from) % 5 === 4) rootTips.push(nodes[i].p) }
+    }
+    const o = nodes[0].p, r0 = nodes.length
+    nodes.push({ p: [o[0], place.groundY(o[0], o[2]) - 0.12, o[2]], parent: 0, d: 0.12, kids: 0, under: true })
+    const at: V3[] = [...rootTips]
+    for (let i = 0; i < 900 * P.under; i++) {
+      const z = 1.5 + rand() * 30, x = place.PX(z) + (rand() - 0.5) * 9
+      at.push([x, place.groundY(x, z) - 0.12 - Math.pow(rand(), 0.8) * 0.85, z])
+    }
+    colonize(nodes, r0, at, { infl: 1.3, kill: 0.2, step: 0.1, flat: below(0.08, 1.1), iters: 600, wobble: 0.5, rand })
+    for (let i = r0; i < nodes.length; i++) nodes[i].under = true
   }
   // pipe model: thickness from the number of tips each node carries
   const tips = new Float32Array(nodes.length)
@@ -201,7 +229,7 @@ function strands(place: Place, P: Props) {
     const tc = nk(i), tp = nk(n.parent)
     for (let k = 0; k < tc; k++) {
       const w = 0.55 + 0.25 * (k % 2)
-      seg(strandAt(n.parent, k, tp), strandAt(i, k, tc), nodes[n.parent].d, n.d, w, w * (tips[i] < 2 ? 0.6 : 1), 0)
+      seg(strandAt(n.parent, k, tp), strandAt(i, k, tc), nodes[n.parent].d, n.d, w, w * (tips[i] < 2 ? 0.6 : 1), n.under ? 10 : 0)
     }
     hadd(n.p, n.d, -1)
   }
@@ -209,7 +237,7 @@ function strands(place: Place, P: Props) {
   let sid = 0
   const STEP = 0.035 + 0.03 * P.fine * 0.5
   const curl = P.curl
-  const hypha = (start: V3, dir: V3, d: number, len: number, w: number, level: number, surf: (p: V3) => V3) => {
+  const hypha = (start: V3, dir: V3, d: number, len: number, w: number, level: number, surf: (p: V3) => V3, kb = 0) => {
     const id = sid++
     let p = start, [dx, dy, dz] = dir
     const n0 = rand() * 100
@@ -222,25 +250,53 @@ function strands(place: Place, P: Props) {
       const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l
       const q = surf([p[0] + dx * STEP, p[1] + dy * STEP, p[2] + dz * STEP])
       const w0 = w * (1 - t * 0.75), w1 = w * (1 - (t + 1 / steps) * 0.75)
-      seg(p, q, d, d + STEP, w0, w1, level)
+      seg(p, q, d, d + STEP, w0, w1, kb + level)
       d += STEP; p = q
       if (i > 3 && i % 2 === 0) {
         const e = near(p, P.fuse, id)
-        if (e) { seg(p, e.p, d, d + STEP, w1, w1, level); return } // anastomosis: fuse and stop
+        if (e) { seg(p, e.p, d, d + STEP, w1, w1, kb + level); return } // anastomosis: fuse and stop
         hadd(p, d, id)
       }
       if (level < 3 && rand() < 0.07 * (1 - t)) {
         const a = (rand() < 0.5 ? -1 : 1) * (0.45 + rand() * 0.6), ca = Math.cos(a), sa = Math.sin(a)
-        hypha(p, [dx * ca - dz * sa, dy + (rand() - 0.5) * 0.4, dx * sa + dz * ca], d, (len - t * len) * (0.4 + rand() * 0.4), w1 * 0.75, level + 1, surf)
+        hypha(p, [dx * ca - dz * sa, dy + (rand() - 0.5) * 0.4, dx * sa + dz * ca], d, (len - t * len) * (0.4 + rand() * 0.4), w1 * 0.75, level + 1, surf, kb)
       }
     }
     // the tip buds: a tiny fork and a spore
     for (const s of [-1, 1]) {
       const a = s * 0.5, ca = Math.cos(a), sa = Math.sin(a)
       const q = surf([p[0] + (dx * ca - dz * sa) * STEP * 0.8, p[1] + dy * STEP * 0.8, p[2] + (dx * sa + dz * ca) * STEP * 0.8])
-      seg(p, q, d, d + STEP, w * 0.2, w * 0.1, level)
+      seg(p, q, d, d + STEP, w * 0.2, w * 0.1, kb + level)
     }
     spore(p, d + STEP, 0.02)
+  }
+  // a tiny fruiting body in fine lines: a curved stipe of three threads, a domed cap of rings, gills under it
+  const mushroom = (p: V3, d: number, sz: number) => {
+    const h = sz * (1 + rand() * 0.8), lean = (rand() - 0.5) * 0.3, la = rand() * TAU
+    const top: V3 = [p[0] + Math.cos(la) * lean * h, p[1] + h, p[2] + Math.sin(la) * lean * h]
+    const g0 = d + 0.15, g1 = g0 + 0.5
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * TAU, r = sz * 0.12
+      let prev: V3 = [p[0] + Math.cos(a) * r * 1.3, p[1], p[2] + Math.sin(a) * r * 1.3]
+      for (let i = 1; i <= 6; i++) {
+        const t = i / 6, q: V3 = [p[0] + (top[0] - p[0]) * t + Math.cos(a) * r, p[1] + h * t, p[2] + (top[2] - p[2]) * t + Math.sin(a) * r]
+        seg(prev, q, g0 + (i - 1) / 6 * 0.25, g0 + i / 6 * 0.25, 0.45, 0.4, 1); prev = q
+      }
+    }
+    const R = sz * (0.7 + rand() * 0.4)
+    for (const [yy, rr] of [[0, 1], [0.18, 0.9], [0.34, 0.68], [0.45, 0.38]]) for (let i = 0; i < 16; i++) {
+      const a0 = (i / 16) * TAU, a1 = ((i + 1) / 16) * TAU
+      seg([top[0] + Math.cos(a0) * R * rr, top[1] + yy * R, top[2] + Math.sin(a0) * R * rr], [top[0] + Math.cos(a1) * R * rr, top[1] + yy * R, top[2] + Math.sin(a1) * R * rr], g0 + 0.25, g1, 0.45, 0.45, 1)
+    }
+    for (let i = 0; i < 14; i++) { const a = (i / 14) * TAU; seg([top[0] + Math.cos(a) * R * 0.15, top[1] - 0.003, top[2] + Math.sin(a) * R * 0.15], [top[0] + Math.cos(a) * R * 0.97, top[1] - 0.002, top[2] + Math.sin(a) * R * 0.97], g0 + 0.3, g1, 0.3, 0.25, 3) }
+    spore(top, g1, R * 0.8)
+  }
+  const primordium = (p: V3, d: number) => {
+    const r = 0.006 + rand() * 0.008
+    for (const [yy, rr] of [[0.004, 1], [r * 1.2, 0.8], [r * 2, 0.4]]) for (let i = 0; i < 8; i++) {
+      const a0 = (i / 8) * TAU, a1 = ((i + 1) / 8) * TAU
+      seg([p[0] + Math.cos(a0) * r * rr, p[1] + yy, p[2] + Math.sin(a0) * r * rr], [p[0] + Math.cos(a1) * r * rr, p[1] + yy, p[2] + Math.sin(a1) * r * rr], d + 0.1, d + 0.3, 0.4, 0.4, 2)
+    }
   }
   const inBlob = (b: Blob) => (p: V3): V3 => {
     const ux = (p[0] - b.cx) / b.rx, uy = (p[1] - b.cy) / b.ry, uz = (p[2] - b.cz) / b.rz
@@ -258,7 +314,20 @@ function strands(place: Place, P: Props) {
     let tx = n.p[0] - par.p[0], ty = n.p[1] - par.p[1], tz = n.p[2] - par.p[2]
     const tl = Math.hypot(tx, ty, tz) || 1; tx /= tl; ty /= tl; tz /= tl
     const side = rand() < 0.5 ? -1 : 1
-    if (n.p[1] < 0.12) {
+    if (n.under) {
+      if (rand() < 0.4 * amt) {
+        const ub = (p: V3): V3 => { const g = place.groundY(p[0], p[2]); return [p[0], Math.min(g - 0.03, Math.max(g - 1.2, p[1])), p[2]] }
+        hypha(n.p, [tx + (rand() - 0.5) * 1.5, (rand() - 0.5) * 0.8, tz + (rand() - 0.5) * 1.5], n.d, (0.2 + rand() * 0.6) * P.fine, 0.6, 1, ub, 10)
+      }
+    } else if (n.p[1] < 0.12) {
+      // surface mat: fans of short fine hyphae radiating from the cords
+      if (rand() < 0.3 * P.mat * amt) {
+        const fan = 4 + Math.floor(rand() * 4), base = Math.atan2(tx * side, -tz * side)
+        for (let f = 0; f < fan; f++) { const a = base + (f / (fan - 1) - 0.5) * 1.8; hypha(n.p, [Math.cos(a), 0, Math.sin(a)], n.d, (0.08 + rand() * 0.22) * P.fine, 0.5, 2, onGround) }
+      }
+      // fruiting bodies and primordia budding along the cords
+      if (rand() < 0.018 * P.mat) mushroom([n.p[0] + (rand() - 0.5) * 0.06, n.p[1], n.p[2] + (rand() - 0.5) * 0.06], n.d, 0.035 + rand() * 0.055)
+      else if (rand() < 0.02 * P.mat) primordium([n.p[0] + (rand() - 0.5) * 0.05, n.p[1], n.p[2] + (rand() - 0.5) * 0.05], n.d)
       // ground: dense near the source and near trunks, delicate lace further out
       const ds = Math.hypot(n.p[0] - origin[0], n.p[2] - origin[2])
       const pr = (0.12 + 0.55 * Math.exp(-ds / 5) + 0.25 * Math.min(1, tips[i] / 40)) * amt
@@ -268,6 +337,60 @@ function strands(place: Place, P: Props) {
     } else if (rand() < 0.3 * amt) {
       // trunk and pole: fine threads wrapping around
       hypha(n.p, [-tz * side, 0.4, tx * side], n.d, (0.1 + rand() * 0.25) * P.fine, 0.6, 2, free)
+    }
+  }
+  // litter on the ground (stones, fallen leaves), always there, and threads wrapping around what the mat reaches
+  const groundIdx: number[] = []
+  for (let i = 0; i < nodes.length; i++) if (!nodes[i].under && nodes[i].p[1] < 0.12) groundIdx.push(i)
+  for (let n = 0; n < 320 * P.mat; n++) {
+    const z = 1.5 + rand() * 22, x = place.PX(z) + (rand() - 0.5) * 2 * (place.pathHalf + rand() * 2.2)
+    const gy = place.groundY(x, z), stone = rand() < 0.45
+    const lit = (a: V3, b: V3) => seg(a, b, -1, -1, 0.4, 0.4, 7)
+    let best = groundIdx[0], bd = Infinity
+    for (const i of groundIdx) { const q = nodes[i].p, dd = (q[0] - x) ** 2 + (q[2] - z) ** 2; if (dd < bd) { bd = dd; best = i } }
+    const dReach = nodes[best].d + Math.sqrt(bd)
+    if (stone) {
+      const rx = 0.03 + rand() * 0.06, rz = rx * (0.6 + rand() * 0.5), h = rx * (0.4 + rand() * 0.4), rot = rand() * TAU
+      for (const [yy, kk] of [[0.005, 1], [h * 0.6, 0.8], [h, 0.35]]) for (let i = 0; i < 14; i++) {
+        const a0 = (i / 14) * TAU, a1 = ((i + 1) / 14) * TAU
+        const P0 = (a: number): V3 => { const ex = Math.cos(a) * rx * kk, ez = Math.sin(a) * rz * kk; return [x + ex * Math.cos(rot) - ez * Math.sin(rot), gy + yy, z + ex * Math.sin(rot) + ez * Math.cos(rot)] }
+        lit(P0(a0), P0(a1))
+      }
+      // the mat wraps it: a few threads coil over the stone once the growth arrives
+      if (Math.sqrt(bd) < 0.8 && rand() < 0.7) for (let w = 0; w < 3; w++) {
+        let prev: V3 | null = null
+        const a0 = rand() * TAU, turns = 1 + rand()
+        for (let i = 0; i <= 20; i++) {
+          const t = i / 20, a = a0 + t * turns * TAU, kk = 1.05 - 0.6 * Math.sin(t * Math.PI)
+          const ex = Math.cos(a) * rx * kk, ez = Math.sin(a) * rz * kk
+          const q: V3 = [x + ex * Math.cos(rot) - ez * Math.sin(rot), gy + 0.005 + Math.sin(t * Math.PI) * h * 0.9, z + ex * Math.sin(rot) + ez * Math.cos(rot)]
+          if (prev) seg(prev, q, dReach + t * 0.2, dReach + (t + 0.05) * 0.2, 0.45, 0.35, 2)
+          prev = q
+        }
+      }
+    } else {
+      // a fallen leaf: outline, midrib and veins, lying on the ground
+      const L = 0.06 + rand() * 0.08, W = L * (0.3 + rand() * 0.2), rot = rand() * TAU
+      const at = (u: number, v: number): V3 => { const ex = u * L, ez = v * W; return [x + ex * Math.cos(rot) - ez * Math.sin(rot), gy + 0.006, z + ex * Math.sin(rot) + ez * Math.cos(rot)] }
+      for (const sgn of [-1, 1]) for (let i = 0; i < 10; i++) { const u0 = i / 10 - 0.5, u1 = (i + 1) / 10 - 0.5; lit(at(u0, sgn * Math.sin((u0 + 0.5) * Math.PI) * 0.5), at(u1, sgn * Math.sin((u1 + 0.5) * Math.PI) * 0.5)) }
+      lit(at(-0.6, 0), at(0.5, 0))
+      for (let i = 1; i < 5; i++) { const u = i / 5 - 0.5; for (const sgn of [-1, 1]) lit(at(u, 0), at(u + 0.12, sgn * 0.35 * Math.sin((u + 0.5) * Math.PI))) }
+      if (Math.sqrt(bd) < 0.8 && rand() < 0.6) for (let w = 0; w < 4; w++) { const u = rand() - 0.5; seg(at(u, -0.6), at(u + (rand() - 0.5) * 0.2, 0.6), dReach, dReach + 0.1, 0.4, 0.3, 2) }
+    }
+  }
+  // the lamp base: fine threads spiral up the bell from the source
+  if (P.origin < 0.5) {
+    const lp = place.lamps[0]
+    for (let w = 0; w < 10; w++) {
+      let prev: V3 | null = null
+      const a0 = rand() * TAU, dir = rand() < 0.5 ? -1 : 1
+      for (let i = 0; i <= 40; i++) {
+        const t = i / 40, y = 0.02 + t * (0.4 + rand() * 0.02), r = 0.185 - 0.13 * smoothstep(0, 0.5, y) + 0.004
+        const a = a0 + dir * t * (2 + w * 0.2) * TAU
+        const q: V3 = [lp.x + Math.cos(a) * r, y, lp.z + Math.sin(a) * r]
+        if (prev) seg(prev, q, 0.1 + t * 1.2, 0.1 + (t + 0.025) * 1.2, 0.45, 0.3, 2)
+        prev = q
+      }
     }
   }
   // drifting spores scattered through the crowns
@@ -397,9 +520,11 @@ void main() {
   float cap = smoothstep(-vCap, vCap, vAlong) * smoothstep(vLen + vCap, vLen - vCap, vAlong);
   float core = 1.0 - smoothstep(vCore * 0.6, vCore + 0.08, s);
   float glow = exp(-s * s * 5.0) * 0.22 * uGlowK;
-  float k = (0.8 + lampLight(vL) * 0.45) * uLight * vInt * (vK < 0.5 ? 0.5 : 1.0);
+  float k = (0.8 + lampLight(vL) * 0.45) * uLight * vInt * (vK < 0.5 ? 0.5 : (vK > 9.5 && vK < 10.5) ? 0.5 : 1.0);
   vec3 pc = palette(vL.y, vK);
-  if (vK > 3.5) { pc = vK > 4.5 ? vec3(1.0, 0.8, 0.52) * uFlick : vec3(0.88, 0.8, 0.68); k = uLight * vInt * (vK > 5.5 ? 0.5 : vK > 4.5 ? 0.9 : 1.2); }
+  if (vK > 9.5) { pc = mix(vec3(0.52, 0.66, 0.72), vec3(0.66, 0.78, 0.8), 0.15 * (vK - 10.0)); k *= vK < 10.5 ? 0.75 : 0.5; }
+  else if (vK > 6.5) { pc = vec3(0.72, 0.68, 0.6); k = uLight * vInt * (0.12 + lampLight(vL) * 0.22); }
+  else if (vK > 3.5) { pc = vK > 4.5 ? vec3(1.0, 0.8, 0.52) * uFlick : vec3(0.88, 0.8, 0.68); k = uLight * vInt * (vK > 5.5 ? 0.5 : vK > 4.5 ? 0.9 : 1.2); }
   vec3 col = (pc * (core + glow) * k + vec3(1.0, 0.98, 0.9) * vTip * core * 1.0) * cap;
   gl_FragColor = vec4(col * fogF(vD), 1.0);
 }`
@@ -415,7 +540,7 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vD = -mv.z; vY = position.y; vWarm = rnd < 0.0 ? 1.0 : 0.0;
   vA = bloom * (1.0 - lift) * (rnd < 0.0 ? 0.7 + 0.3 * sin(uPhase * 6.2832 * 3.0 - rnd * 50.0) : 1.0);
-  gl_PointSize = vA <= 0.001 || uBloom <= 0.0 ? 0.0 : uBloom * clamp((0.012 + rnd * 0.02) * 700.0 * uPx / vD, 1.2 * uPx, 6.0 * uPx);
+  gl_PointSize = vA <= 0.001 || uBloom <= 0.0 ? 0.0 : uBloom * clamp((0.01 + rnd * 0.015) * 650.0 * uPx / vD, 1.2 * uPx, 4.0 * uPx);
   gl_Position = projectionMatrix * mv;
 }`
 const SPORE_FRAG = /* glsl */ `
@@ -440,7 +565,7 @@ void main() {
   vec2 cell = floor(vL.xz * 34.0), f = fract(vL.xz * 34.0) - 0.5;
   vec2 jit = vec2(h21(cell), h21(cell + 7.1)) - 0.5;
   float dd = length(f - jit * 0.6) / max(fwidth(vL.x * 34.0) + fwidth(vL.z * 34.0), 1e-3);
-  float dotv = (1.0 - smoothstep(0.35, 0.9, dd)) * step(h21(cell + 3.3), vPath < 1.2 ? 0.7 : 0.35);
+  float dotv = (1.0 - smoothstep(0.35, 0.9, dd)) * step(h21(cell + 3.3), vPath < 1.2 ? 0.45 : 0.22);
   vec3 tint = vPath < 1.2 ? vec3(0.9, 0.84, 0.74) : vec3(0.6, 0.72, 0.58);
   vec3 c = tint * dotv * (lit * 0.32 + 0.05 + uGlow * 0.08) + vec3(0.02, 0.022, 0.02) * (lit * 0.4);
   gl_FragColor = vec4(c * fogF(vD) * uLight, 1.0);
@@ -510,7 +635,7 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
       const z = 0.6 + p.push * s.cam
       common.uFocus.value = 6.5 - 0.3 * s.cam
       st.camera.position.set(place.PX(z) + 0.35, 1.45 + 0.15 * s.cam, z)
-      st.camera.lookAt(place.PX(z + 8) + 0.75, 1.55 + 0.9 * s.cam, z + 8)
+      st.camera.lookAt(place.PX(z + 8) + 0.75, 1.2 + 1.0 * s.cam, z + 8)
     }
   })
 }
