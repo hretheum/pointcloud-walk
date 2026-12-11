@@ -119,7 +119,9 @@ export function mountForm(
   const resize = () => {
     const w = canvas.clientWidth || 540, h = canvas.clientHeight || 960
     // cap the drawing buffer (~2.6 Mpx) so a full-window canvas stays fast on large or dense screens
-    const pr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(2.6e6 / Math.max(1, w * h)))
+    // phones get a smaller buffer (~1.2 Mpx, at most 1.5x) so they stay smooth
+    const phone = Math.min(w, h) < 500
+    const pr = Math.min(window.devicePixelRatio || 1, phone ? 1.5 : 2, Math.sqrt((phone ? 1.2e6 : 2.6e6) / Math.max(1, w * h)))
     if (Math.abs(renderer.getPixelRatio() - pr) > 0.01) renderer.setPixelRatio(pr)
     if (canvas.width !== Math.round(w * renderer.getPixelRatio()) || canvas.height !== Math.round(h * renderer.getPixelRatio())) {
       renderer.setSize(w, h, false)

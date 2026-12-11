@@ -129,9 +129,9 @@ h1{margin:0;font-size:1.35rem;line-height:1.25}
 p,ul,ol{margin:0}
 li{margin:.2em 0}
 .lines li span{display:block;color:#c3c6c0;font-size:.9em}
-#knobs{position:fixed;z-index:2;top:16px;right:16px;bottom:16px;width:min(20rem,calc(100vw - 32px));overflow-y:auto;overscroll-behavior:contain;background:var(--apla);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);border-radius:6px;padding:8px 16px 16px}
+#knobs{position:fixed;z-index:2;top:calc(16px + env(safe-area-inset-top));right:calc(16px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));width:min(20rem,calc(100vw - 32px));overflow-y:auto;overscroll-behavior:contain;background:var(--apla);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);border-radius:6px;padding:8px 16px 16px}
 #knobs{padding-top:56px}
-#knobsToggle{position:fixed;z-index:3;top:24px;right:24px;background:rgba(5,5,6,.6);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+#knobsToggle{position:fixed;z-index:3;top:calc(24px + env(safe-area-inset-top));right:calc(24px + env(safe-area-inset-right));min-width:44px;background:rgba(5,5,6,.6);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 body.noknobs #knobs{display:none}
 body.noknobs main{padding-bottom:16px}
 #panel{display:grid;gap:4px}
@@ -241,9 +241,9 @@ export const FORMS = {
 const FORMS_CSS = `
 :root{color-scheme:dark;--ink:#f2f2f2;--bg:#000;--apla:rgba(5,5,6,.5)}
 *{box-sizing:border-box}
-html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;overflow:hidden;height:100%;overscroll-behavior:none}
 #stage{position:fixed;inset:0;z-index:0;background:#000;overflow:hidden;container-type:size}
-canvas{display:block;width:100vw;height:100vh}
+canvas{display:block;width:100vw;height:100vh;height:100dvh;touch-action:none}
 #frame{position:absolute;top:50%;left:50%;height:min(100cqh,calc(100cqw * 16 / 9));aspect-ratio:9/16;transform:translate(-50%,-50%);outline:1px solid rgba(242,242,242,.3);pointer-events:none;display:none}
 body.frame #frame{display:block}
 .nogl{position:absolute;inset:auto 16px 16px;margin:0}
@@ -267,7 +267,15 @@ output{font:500 .85rem/1 ui-monospace,monospace}
 .actions{display:flex;flex-wrap:wrap;gap:8px;padding-top:8px}
 button{min-height:44px;padding:0 16px;font:inherit;color:var(--ink);background:transparent;border:1px solid var(--ink);border-radius:4px;cursor:pointer}
 button[aria-pressed=true]{background:var(--ink);color:#000}
-@media (max-width:899px){#knobs{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:45vh}#knobsToggle{top:auto;bottom:calc(45vh + 16px);right:16px}body.noknobs #knobsToggle{bottom:16px}}
+/* phones: the animation is always full screen, no text column; the knobs open as a bottom sheet (portrait) or a side sheet (landscape) */
+@media (max-width:899px),(max-height:500px){main{display:none}}
+@media (max-width:899px) and (min-height:501px){
+#knobs{top:auto;left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));bottom:calc(8px + env(safe-area-inset-bottom));width:auto;max-height:58dvh;padding-top:12px}
+#knobsToggle{top:auto;right:calc(16px + env(safe-area-inset-right));bottom:calc(58dvh + 20px + env(safe-area-inset-bottom))}
+body.noknobs #knobsToggle{bottom:calc(16px + env(safe-area-inset-bottom))}}
+@media (max-height:500px){
+#knobs{top:calc(8px + env(safe-area-inset-top));bottom:calc(8px + env(safe-area-inset-bottom));right:calc(8px + env(safe-area-inset-right));width:min(19rem,48vw);padding-top:56px}
+#knobsToggle{top:calc(14px + env(safe-area-inset-top));right:calc(16px + env(safe-area-inset-right))}}
 body.bare main,body.bare #knobs,body.bare #knobsToggle{display:none}
 `
 
@@ -287,7 +295,7 @@ export function renderForm(id) {
 <html lang="pl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${f.title}</title>
 <style>${FORMS_CSS}</style>
 </head>

@@ -73,7 +73,11 @@ export function startForm(form: FormId, mount: Mount): void {
   frameB.addEventListener('click', () => { const on = document.body.classList.toggle('frame'); frameB.setAttribute('aria-pressed', String(on)) })
   panel.append(el('div', { className: 'actions' }, pause, frameB, reset))
   const toggle = el('button', { type: 'button', id: 'knobsToggle', textContent: 'Pokrętła' })
-  const sync = () => toggle.setAttribute('aria-expanded', String(!document.body.classList.contains('noknobs')))
+  const sync = () => {
+    const open = !document.body.classList.contains('noknobs')
+    toggle.setAttribute('aria-expanded', String(open))
+    toggle.textContent = open ? 'Zamknij' : 'Pokrętła'
+  }
   toggle.addEventListener('click', () => { document.body.classList.toggle('noknobs'); sync() })
   sync()
   document.body.append(toggle)

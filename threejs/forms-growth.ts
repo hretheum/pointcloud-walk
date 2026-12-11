@@ -748,7 +748,7 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
     const t0 = performance.now()
     const P = { ...getProps() }
     // the quality knob scales the amount of fine hyphae; small screens start lower
-    const small = Math.min(window.screen?.width || 1024, window.screen?.height || 1024) < 500
+    const small = Math.min(window.screen?.width || 1024, window.screen?.height || 1024, window.innerWidth || 1024, window.innerHeight || 1024) < 500
     P.detail = P.detail * (small && !opts.capture ? 0.55 : 1)
     const geo = strands(place, P)
     ;(window as unknown as { __growthStats: unknown }).__growthStats = { segments: geo.segments, spores: geo.spores_n, veins: geo.veins, buildMs: Math.round(performance.now() - t0) }
