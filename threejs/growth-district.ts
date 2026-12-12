@@ -46,7 +46,7 @@ export class Cloud {
   }
 }
 
-export interface CloudU { uPtK?: { value: number }; uDenseD?: { value: number }; uGain: { value: number }; uScanO: { value: number[] }; uScanR: { value: number }; uVel: { value: number[] }; uFogK: { value: number }; uPx: { value: number } }
+export interface CloudU { uFloor?: { value: number }; uPtK?: { value: number }; uDenseD?: { value: number }; uGain: { value: number }; uScanO: { value: number[] }; uScanR: { value: number }; uVel: { value: number[] }; uFogK: { value: number }; uPx: { value: number } }
 /** the wheel's motion: centre, axis, rim angle, gondola swing amplitude and the loop clock (radians) */
 export interface WheelU { uWC: { value: number[] }; uWAx: { value: number[] }; uTh: { value: number }; uSw: { value: number }; uT: { value: number } }
 
@@ -66,7 +66,7 @@ vec3 wheelMove(vec3 p) {
 const CLOUD_VERT = (streak: boolean, wheel = false, dense = false) => /* glsl */ `
 attribute vec3 col; ${streak ? 'attribute float aEnd;' : ''}
 ${wheel ? WHEEL_GLSL : ''}
-uniform float uGain; uniform float uPtK; uniform float uDenseD; uniform vec3 uScanO; uniform float uScanR; uniform vec3 uVel; uniform float uFogK; uniform float uPx;
+uniform float uGain; uniform float uPtK; uniform float uDenseD; uniform float uFloor; uniform vec3 uScanO; uniform float uScanR; uniform vec3 uVel; uniform float uFogK; uniform float uPx;
 uniform vec3 uLP[4]; uniform vec3 uLC[4]; uniform float uLK[4];
 varying vec3 vC;
 void main() {
@@ -78,7 +78,8 @@ void main() {
   float ring = 1.0 + 1.4 * exp(-pow((length(position.xz - uScanO.xz) - uScanR) / 1.4, 2.0));
   vec3 warm = vec3(0.0);
   for (int i = 0; i < 4; i++) { vec3 l = uLP[i] - position; warm += uLC[i] / (1.0 + dot(l, l) * uLK[i]); }
-  vC = (col * near * ring + col * warm * 1.6 + warm * 0.03) * exp(-d * uFogK) * uGain ${streak ? '* (1.0 - aEnd * 0.9) * 0.55' : ''};
+  // a lifted floor (phones): every surface keeps a little light, fading slower than the fog, so facades read as grey dots
+  vC = ((col * near * ring + col * warm * 1.6 + warm * 0.03) * exp(-d * uFogK) + col * uFloor * exp(-d * uFogK * 0.45)) * uGain ${streak ? '* (1.0 - aEnd * 0.9) * 0.55' : ''};
   ${dense ? '// dense props: once points shrink to a pixel they pile up, so dim them with the square of the distance\n  vC *= min(1.0, pow(uDenseD / d, 2.0));' : ''}
   gl_PointSize = clamp(16.0 / d, 1.0, 3.2) * uPx * uPtK;
   gl_Position = projectionMatrix * mv;
@@ -87,7 +88,7 @@ const CLOUD_FRAG = (streak: boolean) => `varying vec3 vC; void main(){ ${streak 
 
 /** the cloud as points (and, optionally, streaks for every `every`-th point), depth-tested against the occluders */
 export function cloudObjects(cl: Cloud, U: KitU, CU: CloudU, streakEvery: number, WU?: WheelU, dense = false): Object3D[] {
-  const uniforms = { uPtK: { value: 1 }, uDenseD: { value: 14 }, ...CU, uLP: U.uLP, uLC: U.uLC, uLK: U.uLK, ...(WU ?? {}) }
+  const uniforms = { uPtK: { value: 1 }, uDenseD: { value: 14 }, uFloor: { value: 0 }, ...CU, uLP: U.uLP, uLC: U.uLC, uLK: U.uLK, ...(WU ?? {}) }
   const mat = (streak: boolean) => new ShaderMaterial({ transparent: true, depthWrite: false, depthTest: true, blending: AdditiveBlending, uniforms, vertexShader: CLOUD_VERT(streak, !!WU, dense), fragmentShader: CLOUD_FRAG(streak) })
   const g = new BufferGeometry()
   g.setAttribute('position', new Float32BufferAttribute(cl.P, 3)); g.setAttribute('col', new Float32BufferAttribute(cl.C, 3))

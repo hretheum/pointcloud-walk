@@ -41,9 +41,9 @@ function detectProfile(): Profile {
 const profile = { id: typeof location !== 'undefined' ? detectProfile() : ('desktop' as Profile), slow: 0, fast: 0, frames: 0, t: 0 }
 /** what each profile changes (desktop is Eryk's tuning, untouched) */
 const PROF = {
-  desktop: { k: 1, far: 1, ptK: 1, thick: 1, gain: 1, smoulder: 1, maxPr: undefined as number | undefined, mpx: undefined as number | undefined, hfov: 44, near: false, eyeK: 1, maxWin: 45 },
-  'phone-high': { k: 0.5, far: 0.35, ptK: 1.55, thick: 1.4, gain: 1.15, smoulder: 1.25, maxPr: 2, mpx: 1.9e6, hfov: 36, near: true, eyeK: 1.35, maxWin: 32 },
-  'phone-low': { k: 0.3, far: 0.3, ptK: 1.7, thick: 1.4, gain: 1.2, smoulder: 1.25, maxPr: 1.5, mpx: 1.1e6, hfov: 36, near: true, eyeK: 1.35, maxWin: 30 },
+  desktop: { bright: 1, floor: 0, facade: 1, sky: false, k: 1, far: 1, ptK: 1, thick: 1, gain: 1, smoulder: 1, maxPr: undefined as number | undefined, mpx: undefined as number | undefined, hfov: 44, near: false, eyeK: 1, maxWin: 45 },
+  'phone-high': { bright: 1.9, floor: 0.55, facade: 1.7, sky: true, k: 0.5, far: 0.35, ptK: 1.8, thick: 1.4, gain: 1.15, smoulder: 1.25, maxPr: 2, mpx: 1.9e6, hfov: 36, near: true, eyeK: 1.35, maxWin: 32 },
+  'phone-low': { bright: 1.9, floor: 0.55, facade: 1.8, sky: true, k: 0.3, far: 0.3, ptK: 1.9, thick: 1.4, gain: 1.2, smoulder: 1.25, maxPr: 1.5, mpx: 1.1e6, hfov: 36, near: true, eyeK: 1.35, maxWin: 30 },
 }
 function stepProfile(dir: -1 | 1) {
   const i = PROFILES.indexOf(profile.id) + dir
@@ -64,6 +64,7 @@ export const knobs: Knob[] = [
   { key: 'streak', label: 'Smugi ruchu', def: 0.45, min: 0, max: 3, step: 0.05 },
   { key: 'scan', label: 'Fala skanu', def: 2, min: 0, max: 2, step: 0.05 },
   { key: 'gain', label: 'Jasność punktów', def: 0.45, min: 0.2, max: 3, step: 0.05 },
+  { key: 'bright', label: 'Ekspozycja budynków (0 = auto: telefon jaśniej)', def: 0, min: 0, max: 3, step: 0.05 },
   { key: 'light', label: 'Jasność nici (grzybnia, rośliny)', def: 2.1, min: 0.3, max: 2.5, step: 0.05 },
   { key: 'embers', label: 'Tlące się okna', def: 5, min: 0, max: 14, step: 1, rebuild: true },
   { key: 'smoulder', label: 'Siła tlenia', def: 1.9, min: 0, max: 3, step: 0.05 },
@@ -82,7 +83,7 @@ export const knobs: Knob[] = [
 /** panel sections (collapsible, the first open) */
 export const groups: Record<string, string> = {
   loop: 'Pętla i kamera', camLaps: 'Pętla i kamera', height: 'Pętla i kamera', tall: 'Pętla i kamera', camTilt: 'Pętla i kamera', camRadius: 'Pętla i kamera', camFov: 'Pętla i kamera', streak: 'Pętla i kamera', scan: 'Pętla i kamera',
-  gain: 'Światło', light: 'Światło', embers: 'Światło', smoulder: 'Światło',
+  gain: 'Światło', bright: 'Światło', light: 'Światło', embers: 'Światło', smoulder: 'Światło',
   decay: 'Budynki i rozpad', wind: 'Budynki i rozpad', seed: 'Budynki i rozpad',
   plants: 'Roślinność i grzybnia', veins: 'Roślinność i grzybnia', thick: 'Roślinność i grzybnia',
   mutants: 'Mutanci', eyes: 'Mutanci',
@@ -108,7 +109,8 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     if (PR.near) cl.keep = (p) => { const r = Math.hypot(p[0], p[2]); if (r > 75) return PR.far; if (p[1] < 0.3 && (r < ROAD_IN - 4 || r > ROAD_OUT + 6)) return 0.5; return 1 }
     const cam = st.persp(60, 44)
     const U = st.U
-    st.scene.add(backdrop('vec2 c = floor(uv * uRes / 3.0); float s = step(0.998, h21(c)) * h21(c + 5.0); col = mix(vec3(0.03, 0.035, 0.05), vec3(0.004, 0.005, 0.012), smoothstep(0.35, 0.9, uv.y)) + vec3(0.6, 0.65, 0.8) * s * smoothstep(0.55, 0.9, uv.y) * 0.6;', U))
+    // phones: a faint moonlit glow along the skyline, so the silhouettes of the blocks separate from the sky
+    st.scene.add(backdrop(PROF[profile.id].sky ? 'vec2 c = floor(uv * uRes / 3.0); float s = step(0.998, h21(c)) * h21(c + 5.0); col = mix(vec3(0.075, 0.085, 0.12), vec3(0.006, 0.008, 0.016), smoothstep(0.3, 0.95, uv.y)) + vec3(0.6, 0.65, 0.8) * s * smoothstep(0.55, 0.9, uv.y) * 0.6;' : 'vec2 c = floor(uv * uRes / 3.0); float s = step(0.998, h21(c)) * h21(c + 5.0); col = mix(vec3(0.03, 0.035, 0.05), vec3(0.004, 0.005, 0.012), smoothstep(0.35, 0.9, uv.y)) + vec3(0.6, 0.65, 0.8) * s * smoothstep(0.55, 0.9, uv.y) * 0.6;', U))
     const occ = new MeshBasicMaterial({ color: 0x000000 })
     const objs: Object3D[] = []
     const gr = new Mesh(new CircleGeometry(400, 64), occ); gr.rotation.x = -Math.PI / 2; gr.position.y = -0.03; objs.push(gr)
@@ -163,7 +165,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       ]
       for (const f of fl) {
         faces.push(f)
-        const dens = !near ? 3 : f.front ? 34 : f === fl[1] ? 2 : 16
+        const dens = (!near ? 3 : f.front ? 34 : f === fl[1] ? 2 : 16) * (near ? PR.facade : 1)
         const cols = Math.max(1, Math.round(f.w / 3.2)), cw = f.w / cols
         const stair = f.front && near && cols >= 4 ? Math.floor(cols / 2) : -1
         // decay, irregular per building (Db) and per face (fs): holes, cracks, crumbling edges, peeling render, water
@@ -643,7 +645,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     // ---- assemble
     U.uAmb.value = 0.1
     U.uFillW.value = 0.05
-    const CU: CloudU = { uDenseD: { value: PR.near ? 24 : 14 }, uPtK: { value: 1 }, uGain: { value: 1 }, uScanO: { value: [0, 0, 0] }, uScanR: { value: 0 }, uVel: { value: [0, 0, 0] }, uFogK: { value: 0.016 }, uPx: U.uPx }
+    const CU: CloudU = { uFloor: { value: 0 }, uDenseD: { value: PR.near ? 24 : 14 }, uPtK: { value: 1 }, uGain: { value: 1 }, uScanO: { value: [0, 0, 0] }, uScanR: { value: 0 }, uVel: { value: [0, 0, 0] }, uFogK: { value: 0.016 }, uPx: U.uPx }
     const Ue: KitU = { ...U, uLight: { value: 1 } }
     const WU: WheelU = { uWC: { value: [...WC] }, uWAx: { value: [...WZ] }, uTh: { value: 0 }, uSw: { value: 0 }, uT: { value: 0 } }
     // the wind: a slow irregular sway of the rim (periodic in the loop), the cabins swinging behind it
@@ -740,7 +742,8 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       M.update(Math.min(0.5, dtN), cam, p.mutants, p.eyes, () => streetSp)
       if (audio && soundOn) audio.night(Math.min(0.5, dtN), pos, [dx / hz * Math.cos(pitch), Math.sin(pitch), dz / hz * Math.cos(pitch)])
       // the scan: a ring sweeping out from the walker four times a loop; streaks trail along the walk
-      CU.uGain.value = p.gain * PR.gain; CU.uPtK!.value = PR.ptK; CU.uScanO.value = [pos[0], 0, pos[2]]; CU.uScanR.value = ((phase * 4) % 1) * 70 * (p.scan > 0 ? 1 : 0) + (p.scan > 0 ? 0 : 1e4)
+      const ex = p.bright > 0 ? p.bright : PR.bright
+      CU.uGain.value = p.gain * PR.gain * ex; CU.uFloor!.value = PR.floor; CU.uPtK!.value = PR.ptK; CU.uScanO.value = [pos[0], 0, pos[2]]; CU.uScanR.value = ((phase * 4) % 1) * 70 * (p.scan > 0 ? 1 : 0) + (p.scan > 0 ? 0 : 1e4)
       CU.uVel.value = [tan[0] * p.streak * 0.6, 0, tan[2] * p.streak * 0.6]
     }
   })
