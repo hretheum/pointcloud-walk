@@ -96,6 +96,36 @@ export function smoothTree(nodes: Node[], iters = 3, keep?: (p: V3) => V3) {
 }
 
 /**
+ * Meandering strands: every edge of a tree is split into `sub` pieces and every node is pushed by a smooth 3D noise
+ * field (plus a rare sharp kink), so the strands wander, bend irregularly and curl instead of running straight.
+ * `keep` projects a moved point back onto its surface (ground, facade).
+ */
+export function meander<N extends Node>(nodes: N[], o: { amp: number; freq: number; sub?: number; kink?: number; rand: () => number; keep?: (p: V3) => V3; seed?: number }): N[] {
+  const sub = o.sub ?? 3, sd = o.seed ?? 0
+  const out: N[] = [], map = new Int32Array(nodes.length)
+  nodes.forEach((n, i) => {
+    if (n.parent < 0) { map[i] = out.length; out.push({ ...n }); return }
+    const q = nodes[n.parent]
+    let par = map[n.parent]
+    for (let j = 1; j <= sub; j++) {
+      const t = j / sub
+      out.push({ ...n, p: [q.p[0] + (n.p[0] - q.p[0]) * t, q.p[1] + (n.p[1] - q.p[1]) * t, q.p[2] + (n.p[2] - q.p[2]) * t], d: q.d + (n.d - q.d) * t, parent: par, kids: 0 })
+      par = out.length - 1
+    }
+    map[i] = par
+  })
+  const f = o.freq
+  for (const n of out) {
+    if (n.parent < 0) continue
+    const [x, y, z] = n.p
+    let p: V3 = [x + (vnoise(x * f + sd, y * f, z * f) - 0.5) * 2 * o.amp, y + (vnoise(x * f, y * f + sd + 7, z * f) - 0.5) * 2 * o.amp, z + (vnoise(x * f, y * f, z * f + sd + 13) - 0.5) * 2 * o.amp]
+    if (o.kink && o.rand() < o.kink) p = [p[0] + (o.rand() - 0.5) * o.amp * 1.6, p[1] + (o.rand() - 0.5) * o.amp * 1.6, p[2] + (o.rand() - 0.5) * o.amp * 1.6]
+    n.p = o.keep ? o.keep(p) : p
+  }
+  return out
+}
+
+/**
  * Everything one direction draws: strand segments (a, b, growth times g0..g1, widths, colour, emission), dots and
  * flat triangles. Growth times are free units (e.g. network metres); normalize() maps them to 0..1, and -1 means
  * "always there".

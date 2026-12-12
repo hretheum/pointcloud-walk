@@ -12,8 +12,10 @@
 import { BoxGeometry, Mesh, MeshBasicMaterial, CircleGeometry, type Object3D } from 'three'
 import type { Knob } from './forms-params'
 import type { Props } from './forms-common'
-import { mountKit, Sketch, colonize, cords, hyphae, smoothTree, strandMesh, fillMesh, dotPoints, halo, backdrop, storyAt, setLight, drawMask, maskAt, makeRand, vnoise, TAU, type Node, type V3, type RGB, type KitU } from './growth-kit'
-import { Cloud, cloudObjects, mutants, type CloudU, type WinRef } from './growth-district'
+import { mountKit, Sketch, colonize, cords, hyphae, smoothTree, meander, smoothstep, strandMesh, fillMesh, dotPoints, halo, backdrop, storyAt, setLight, drawMask, maskAt, makeRand, vnoise, TAU, type Node, type V3, type RGB, type KitU } from './growth-kit'
+import { Cloud, cloudObjects, mutants, type CloudU, type WheelU, type WinRef } from './growth-district'
+import { car } from './growth-district-car'
+import { DistrictAudio } from './growth-district-audio'
 
 export const knobs: Knob[] = [
   { key: 'loop', label: 'Okrążenie dzielnicy (s)', def: 60, min: 20, max: 160, step: 1 },
@@ -31,6 +33,9 @@ export const knobs: Knob[] = [
   { key: 'height', label: 'Wysokość kamery, poziomy ekran (m)', def: 3.4, min: 1.6, max: 30, step: 0.1 },
   { key: 'tall', label: 'Wysokość kamery, pionowy ekran (m)', def: 15, min: 3, max: 40, step: 0.5 },
   { key: 'thick', label: 'Grubość nici', def: 1, min: 0.4, max: 3, step: 0.05 },
+  { key: 'decay', label: 'Rozpad (ślady czasu)', def: 1, min: 0, max: 2, step: 0.05, rebuild: true },
+  { key: 'wind', label: 'Wiatr (kołysanie młyna)', def: 1, min: 0, max: 3, step: 0.05 },
+  { key: 'volume', label: 'Głośność (po włączeniu dźwięku)', def: 0.8, min: 0, max: 1, step: 0.05 },
   { key: 'seed', label: 'Ziarno', def: 17, min: 1, max: 99, step: 1, rebuild: true },
 ]
 
@@ -66,6 +71,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     const plants = new Sketch()
     const PL: RGB = [0.55, 0.82, 0.45]
     const tuft = (p: V3, h: number, g = -1) => { for (let k = 0; k < 5 + Math.floor(rand() * 5); k++) { const a = rand() * TAU, l = h * (0.5 + rand() * 0.7), b: V3 = [p[0] + Math.cos(a) * l * 0.35, p[1] + l, p[2] + Math.sin(a) * l * 0.35]; plants.line([p, [p[0] + (b[0] - p[0]) * 0.5, p[1] + l * 0.6, p[2] + (b[2] - p[2]) * 0.5], b], g, g < 0 ? g : g + 0.02, 0.7, 0.2, PL, 0.6) } }
+    const DB = P.decay
     const faces: Face[] = [], wins: Win[] = [], blocks: { C: V3; X: V3; Z: V3; W: number; D: number; near: boolean }[] = []
     // rooftop letters: our own words rasterized into a dot grid
     const letterMask = (word: string) => drawMask(48 * word.length, 64, (c) => { c.font = 'bold 60px Arial, sans-serif'; c.textBaseline = 'top'; c.fillStyle = '#000'; c.fillText(word, 2, 2) })
@@ -73,6 +79,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     // ---- a block: occluder, faces with panels, joints, windows, balconies, stairwell strip, canopy, pipes, AC, decay
     const block = (cx: number, cz: number, ang: number, W: number, D: number, floors: number, near: boolean, word?: string) => {
       const H = floors * 2.8, X: V3 = [-Math.sin(ang), 0, Math.cos(ang)], Z: V3 = [Math.cos(ang), 0, Math.sin(ang)], C: V3 = [cx, 0, cz]
+      const sagB = near && rand() < 0.4 * DB ? 0.5 + rand() * 0.8 : 0
       const box = new Mesh(new BoxGeometry(W - 0.5, H - 0.2, D - 0.5), occ)
       box.position.set(cx, (H - 0.2) / 2, cz); box.lookAt(cx + Z[0], (H - 0.2) / 2, cz + Z[2]); objs.push(box)
       blocks.push({ C, X, Z, W, D, near })
@@ -87,28 +94,54 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
         const dens = !near ? 3 : f.front ? 34 : f === fl[1] ? 2 : 16
         const cols = Math.max(1, Math.round(f.w / 3.2)), cw = f.w / cols
         const stair = f.front && near && cols >= 4 ? Math.floor(cols / 2) : -1
-        // decay: plaster patches and one broken panel per near front
-        const patches = near ? Array.from({ length: 3 + Math.floor(rand() * 4) }, () => ({ u: rand() * f.w, v: rand() * H, ru: 0.6 + rand() * 1.6, rv: 0.4 + rand() * 1.2 })) : []
-        const broken = near && rand() < 0.75 ? { c: Math.floor(rand() * cols), k: Math.floor(1 + rand() * (floors - 1)) } : null
+        // decay, irregular per building (Db) and per face (fs): holes, cracks, crumbling edges, peeling render, water
+        // streaks, soot above burnt-out windows, moss and lichen
+        const fs = rand() * 100, Db = DB * (0.6 + 0.8 * rand())
+        const holes = near ? Array.from({ length: Math.floor(rand() * (1 + 2.5 * Db)) }, () => ({ c: Math.floor(rand() * cols), k: Math.floor(1 + rand() * (floors - 1)) })) : []
+        const broken = holes[0] ?? null
+        const burnt = (c: number, k: number) => vnoise(c * 1.7 + fs, k * 1.3, 11) > 0.8 - 0.12 * Db
         const winOf = (u: number, v: number) => { const c = Math.floor(u / cw), k = Math.floor(v / 2.8), uc = (c + 0.5) * cw, vc = k * 2.8 + 1.45, w = Math.min(1.5, cw * 0.55); return Math.abs(u - uc) < w / 2 && Math.abs(v - vc) < 0.675 && !(k === 0 && c === stair) && !(c === stair && k > 0 && Math.abs(u - uc) < 0.5) }
         const stairOf = (u: number, v: number) => stair >= 0 && Math.floor(u / cw) === stair && v > 2.8 && Math.abs(u - (stair + 0.5) * cw) < 0.55
-        const brokenOf = (u: number, v: number) => broken !== null && Math.floor(u / cw) === broken.c && Math.floor(v / 2.8) === broken.k && vnoise(u * 3, v * 3, 1) > 0.2
+        const brokenOf = (u: number, v: number) => holes.some((b) => Math.floor(u / cw) === b.c && Math.floor(v / 2.8) === b.k && vnoise(u * 3 + fs, v * 3, 1) > 0.2)
+        const ww = Math.min(1.5, cw * 0.55)
+        const soot = (u: number, v: number) => { const c = Math.floor(u / cw), k = Math.floor(v / 2.8), dv = v - (k * 2.8 + 2.12); if (dv < -0.2 || !burnt(c, k)) return false; return Math.abs(u - (c + 0.5) * cw) < ww * 0.5 * (1 + dv * 0.7) * (0.7 + 0.6 * vnoise(u * 3, v * 3, fs)) }
+        const sootBelow = (u: number, v: number) => { const k = Math.floor(v / 2.8) - 1; return k >= 0 && burnt(Math.floor(u / cw), k) && v - (k * 2.8 + 2.12) < 2.2 && Math.abs(u - (Math.floor(u / cw) + 0.5) * cw) < ww * 0.5 * (1 + (v - (k * 2.8 + 2.12)) * 0.7) }
         cl.quad(f.o, sc(f.u, f.w), [0, H, 0], dens, (s, t) => {
           const u = s * f.w, v = t * H, x = f.o[0] + f.u[0] * u, z = f.o[2] + f.u[2] * u
-          const base = concrete(f.n, x, v, z)
-          for (const pa of patches) if (((u - pa.u) / pa.ru) ** 2 + ((v - pa.v) / pa.rv) ** 2 < 1) return [PLASTER[0] * (0.5 + lam(f.n)), PLASTER[1] * (0.5 + lam(f.n)), PLASTER[2] * (0.5 + lam(f.n))]
-          return base
+          let c = concrete(f.n, x, v, z)
+          if (!near) return c
+          // peeling render: the exposed layer underneath
+          if (vnoise(u * 0.55 + fs, v * 0.55, 6) > 0.72 - 0.12 * Db) c = [PLASTER[0] * (0.5 + lam(f.n)), PLASTER[1] * (0.5 + lam(f.n)), PLASTER[2] * (0.5 + lam(f.n))]
+          // water streaks under every sill and down from the roof, uneven in length
+          const vk = v % 2.8, wuc = (Math.floor(u / cw) + 0.5) * cw
+          if (Math.abs(u - wuc) < ww * 0.5 * (0.4 + 0.7 * vnoise(u * 4, fs, 2)) && vk < 0.775 && vk > 0.775 - 2.4 * Db * vnoise(u * 2 + fs, Math.floor(v / 2.8), 5)) c = sc(c, 0.4) as RGB
+          if (vnoise(u * 1.3 + fs, 0.5, 8) > 0.6 && v > H * (1 - 0.8 * Db * vnoise(u * 0.7 + fs, 1, 9))) c = sc(c, 0.45) as RGB
+          if (soot(u, v) || sootBelow(u, v)) c = sc(c, 0.12) as RGB
+          // moss along the foot and on ledges, lichen spots
+          if (v < (0.6 + 2.2 * vnoise(u * 0.4 + fs, 0, 3)) * Db || (vk > 2.6 && vnoise(u * 1.1 + fs, v, 14) > 0.6)) c = [0.05 + c[0] * 0.3, 0.11 + c[1] * 0.4, 0.04 + c[2] * 0.2]
+          else if (vnoise(u * 5 + fs, v * 5, 4) > 0.8) c = [0.16, 0.16, 0.08]
+          return c
         }, (s, t) => {
           const u = s * f.w, v = t * H
+          if (!near) return true
           // panel joints: a 6 cm gap every panel
-          if (near && (Math.abs(u / cw - Math.round(u / cw)) * cw < 0.03 || Math.abs(v / 2.8 - Math.round(v / 2.8)) * 2.8 < 0.03)) return false
-          if (near && (winOf(u, v) || stairOf(u, v) || brokenOf(u, v))) return false
-          for (const pa of patches) if (((u - pa.u) / pa.ru) ** 2 + ((v - pa.v) / pa.rv) ** 2 < 1 && rand() < 0.35) return false
+          if (Math.abs(u / cw - Math.round(u / cw)) * cw < 0.03 || Math.abs(v / 2.8 - Math.round(v / 2.8)) * 2.8 < 0.03) return false
+          if (winOf(u, v) || stairOf(u, v) || brokenOf(u, v)) return false
+          // cracks running through the panels
+          if (Math.abs(vnoise(u * 0.9 + fs, v * 0.9, 7) - 0.5) < 0.006 + 0.01 * Db) return false
+          // crumbling corners and the roof edge: bites out of the edges
+          const e = Math.min(u, f.w - u, H - v)
+          if (e < 1.4 && vnoise(u * 1.8 + fs, v * 1.8, 12) > 0.86 - 0.3 * Db * (1 - e / 1.4)) return false
+          if (soot(u, v) && rand() < 0.5) return false
+          if (vnoise(u * 0.55 + fs, v * 0.55, 6) > 0.72 - 0.12 * Db && rand() < 0.3) return false
           return true
         }, 0.03, f.n)
         // roof edge and parapet
-        cl.quad(at(f, 0, H, 0), sc(f.u, f.w), [0, 0.6, 0], dens * 0.8, (s, t) => concrete(f.n, 0, H, 0))
-        cl.rod(at(f, 0, H + 0.6, 0), at(f, f.w, H + 0.6, 0), 30, concrete(Y, 0, H, 0))
+        // the parapet; on some blocks the roof sags in the middle
+        const sag = sagB * (0.6 + 0.4 * rand())
+        cl.quad(at(f, 0, H, 0), sc(f.u, f.w), [0, 0.6, 0], dens * 0.8, (s, t) => concrete(f.n, 0, H, 0), (s, t) => !(near && vnoise(s * f.w * 1.5 + fs, H, 13) > 0.8 - 0.2 * Db))
+        if (sag > 0) for (let i = 0; i < f.w * dens * 1.2 * cl.k; i++) { const u = rand() * f.w, y = H + 0.6 - sag * Math.sin((u / f.w) * Math.PI) * (0.8 + 0.4 * vnoise(u, fs, 2)); cl.pt(at(f, u, y + (rand() - 0.5) * 0.08, -0.1 - rand() * 0.3), concrete(Y, 0, H, 0)) }
+        else cl.rod(at(f, 0, H + 0.6, 0), at(f, f.w, H + 0.6, 0), 30, concrete(Y, 0, H, 0))
         if (!near) continue
         // joints as faint recessed lines
         for (let c = 1; c < cols; c++) cl.rod(at(f, c * cw, 0, -0.04), at(f, c * cw, H, -0.04), 14, sc(concrete(f.n, 0, 5, 0), 0.5), 0.01)
@@ -116,7 +149,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
         // windows: frames, mullions, reveals, sills, glass (some broken)
         if (dens > 20) for (let k = 0; k < floors; k++) for (let c = 0; c < cols; c++) {
           if (c === stair) continue
-          if (broken && broken.c === c && broken.k === k) continue
+          if (holes.some((b) => b.c === c && b.k === k)) continue
           const uc = (c + 0.5) * cw, vc = k * 2.8 + 1.45, w = Math.min(1.5, cw * 0.55), h = 1.35
           const win: Win = { face: f, at: (u, v, d) => at(f, u, v, d), uc, vc, w, h }
           wins.push(win)
@@ -133,6 +166,19 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
           // balconies on chosen columns of the front, with railings and clutter
           if (f.front && k > 0 && (c === 1 || c === cols - 2 || (cols > 8 && c === 4))) {
             const y0 = k * 2.8 + 0.05, a0 = uc - cw * 0.47, dB = 1.15, slab = sc(concrete(Y, 0, y0, 0), 1.1) as RGB
+            const fate = rand()
+            if (fate < 0.12 * Db) { // gone: only rebar stubs where the slab was
+              for (let j = 0; j < 7; j++) { const b0 = at(f, a0 + rand() * cw * 0.94, y0, 0); cl.rod(b0, add(add(b0, f.n, 0.3 + rand() * 0.5), Y, -0.25 * rand()), 90, RUST, 0.01) }
+              continue
+            }
+            if (fate < 0.32 * Db) { // collapsed: the slab hangs from the facade, the railing dangles below it
+              const th = 0.6 + rand() * 0.7, dn: V3 = add(sc(f.n, Math.cos(th) * dB), [0, -Math.sin(th) * dB, 0], 1)
+              cl.quad(at(f, a0, y0, 0), sc(f.u, cw * 0.94), dn, 120, () => slab, (s2, t2) => vnoise(s2 * 6 + fs, t2 * 4, 3) < 0.78)
+              const tip = add(at(f, a0, y0, 0), dn, 1)
+              cl.quad(tip, sc(f.u, cw * 0.94), [0, -1.0, 0], 90, () => METAL, (s2) => (s2 * cw * 9) % 1 < 0.45)
+              for (let j = 0; j < 160 * cl.k; j++) { const a = rand() * TAU, r = Math.pow(rand(), 0.5) * 1.6, b0 = at(f, uc, 0, 1.6); cl.pt([b0[0] + Math.cos(a) * r, Math.max(0.02, 0.3 * rand() * (1 - r / 1.6)), b0[2] + Math.sin(a) * r], slab) }
+              continue
+            }
             cl.quad(at(f, a0, y0, 0), sc(f.u, cw * 0.94), sc(f.n, dB), 120, () => slab)
             cl.quad(at(f, a0, y0 - 0.15, dB), sc(f.u, cw * 0.94), [0, 0.15, 0], 160, () => slab)
             // railing: corrugated panel (vertical ribs), top rail, side bars
@@ -230,8 +276,39 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     })
     const asphalt = (R: number) => R > ROAD_IN && R < ROAD_OUT
     const cracks: V3[][] = []
-    for (let i = 0; i < 46; i++) { const a = rand() * TAU, R = ROAD_IN + 1 + rand() * 8; let p: V3 = [Math.cos(a) * R, 0.01, Math.sin(a) * R]; const line: V3[] = [p]; for (let k = 0; k < 7; k++) { p = [p[0] + (rand() - 0.5) * 1.4, 0.01, p[2] + (rand() - 0.5) * 1.4]; line.push(p) } cracks.push(line) }
-    const nearCrack = (x: number, z: number) => cracks.some((l) => l.some((q) => Math.abs(q[0] - x) < 0.12 && Math.abs(q[2] - z) < 0.12))
+    // cracks wander and branch over the asphalt and the pavements; a grid hash keeps the lookups cheap
+    const crackHash = new Set<string>()
+    for (let i = 0; i < 70 + 90 * DB; i++) {
+      const a = rand() * TAU, R = ROAD_IN - 2 + rand() * 13.5
+      let p: V3 = [Math.cos(a) * R, 0.01, Math.sin(a) * R], dir = rand() * TAU
+      const line: V3[] = [p]
+      for (let k = 0; k < 10 + rand() * 14; k++) {
+        dir += (rand() - 0.5) * 1.2
+        p = [p[0] + Math.cos(dir) * 0.45, 0.01, p[2] + Math.sin(dir) * 0.45]; line.push(p)
+        crackHash.add(Math.round(p[0] / 0.25) + ',' + Math.round(p[2] / 0.25))
+        if (rand() < 0.12) { let q = p, d2 = dir + (rand() < 0.5 ? 1 : -1) * (0.6 + rand() * 0.6); for (let j = 0; j < 4; j++) { q = [q[0] + Math.cos(d2) * 0.4, 0.01, q[2] + Math.sin(d2) * 0.4]; crackHash.add(Math.round(q[0] / 0.25) + ',' + Math.round(q[2] / 0.25)); line.push(q) } }
+      }
+      cracks.push(line)
+    }
+    const nearCrack = (x: number, z: number) => crackHash.has(Math.round(x / 0.25) + ',' + Math.round(z / 0.25))
+    // potholes full of rainwater
+    const holesG = Array.from({ length: Math.round(8 + 12 * DB) }, () => { const a = rand() * TAU, R = ROAD_IN + 1 + rand() * 8; return { x: Math.cos(a) * R, z: Math.sin(a) * R, rx: 0.5 + rand() * 1.3, rz: 0.4 + rand() * 0.9 } })
+    const inHole = (x: number, z: number) => holesG.some((h) => ((x - h.x) / h.rx) ** 2 + ((z - h.z) / h.rz) ** 2 < 1)
+    const heave = (x: number, z: number) => asphalt(Math.hypot(x, z)) ? Math.max(0, vnoise(x * 0.35, z * 0.35, 5) - 0.62) * 0.7 * DB : 0
+    for (const h of holesG) {
+      for (let i = 0; i < h.rx * h.rz * 260 * cl.k; i++) { const a = rand() * TAU, r = Math.sqrt(rand()); cl.pt([h.x + Math.cos(a) * r * h.rx * 0.92, -0.06, h.z + Math.sin(a) * r * h.rz * 0.92], rand() < 0.15 ? [0.12, 0.15, 0.2] : [0.03, 0.045, 0.06]) }
+      for (let i = 0; i < (h.rx + h.rz) * 90 * cl.k; i++) { const a = rand() * TAU; if (vnoise(a * 2, h.x, 3) > 0.7) continue; cl.pt([h.x + Math.cos(a) * h.rx * (1 + rand() * 0.15), 0.03 + rand() * 0.05, h.z + Math.sin(a) * h.rz * (1 + rand() * 0.15)], [0.1, 0.1, 0.1]) }
+    }
+    // kerbs: a 15 cm step on both edges of the road, broken into chunks, some knocked out of line
+    for (const R of [ROAD_IN, ROAD_OUT]) {
+      const n = Math.round(TAU * R / 0.5)
+      for (let i = 0; i < n; i++) {
+        const a0 = (i / n) * TAU, nz = vnoise(i * 0.7, R, 4)
+        if (nz > 0.78 - 0.1 * DB) { if (rand() < 0.5) tuft([Math.cos(a0) * R, 0, Math.sin(a0) * R], 0.3 + rand() * 0.4); continue }
+        const off = nz > 0.68 ? (rand() - 0.5) * 0.4 : 0, tilt = nz > 0.68 ? (rand() - 0.5) * 0.3 : 0
+        for (let j = 0; j < 70 * cl.k; j++) { const a = a0 + rand() * (TAU / n) * 0.95, y = rand() * 0.16, r = R + off + (rand() < 0.5 ? 0 : 0.15) + tilt * y; cl.pt([Math.cos(a) * r, y, Math.sin(a) * r], [0.17, 0.17, 0.16]) }
+      }
+    }
     const groundCol = (x: number, z: number, ringK: number): RGB => {
       const R = Math.hypot(x, z), k = 0.09 * ringK
       if (asphalt(R)) { const mark = Math.abs(R - RING) < 0.08 && Math.floor(Math.atan2(z, x) * RING / 3) % 2 === 0; return mark ? [0.32, 0.3, 0.24] : [k * 0.9, k * 0.9, k * 0.95] }
@@ -242,14 +319,14 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       const r = 0.4 * Math.pow(ring, 1.18), n = Math.round(r * 9 * cl.k)
       for (let i = 0; i < n; i++) {
         const a = rand() * TAU, x = s[0] + Math.cos(a) * r + (rand() - 0.5) * 0.05, z = s[2] + Math.sin(a) * r + (rand() - 0.5) * 0.05
-        if (nearCrack(x, z) && asphalt(Math.hypot(x, z))) continue
+        if (nearCrack(x, z) || inHole(x, z)) continue
         if (r > 3 && shadowed(x, z, s) && rand() < 0.93) continue
-        cl.pt([x, 0.02, z], groundCol(x, z, 1.05 - ring * 0.025))
+        cl.pt([x, 0.02 + heave(x, z), z], groundCol(x, z, 1.05 - ring * 0.025))
       }
     }
-    for (let i = 0; i < 30000 * cl.k; i++) { const a = rand() * TAU, R = Math.sqrt(rand()) * 90, x = Math.cos(a) * R, z = Math.sin(a) * R; cl.pt([x, 0.02, z], groundCol(x, z, 0.6)) }
+    for (let i = 0; i < 30000 * cl.k; i++) { const a = rand() * TAU, R = Math.sqrt(rand()) * 90, x = Math.cos(a) * R, z = Math.sin(a) * R; if (nearCrack(x, z) || inHole(x, z)) continue; cl.pt([x, 0.02 + heave(x, z), z], groundCol(x, z, 0.6)) }
     // plants breaking through the asphalt: grass along the cracks, saplings here and there
-    for (const l of cracks) for (const q of l) if (rand() < 0.55 * P.plants) tuft(q, 0.25 + rand() * 0.45)
+    for (const l of cracks) for (const q of l) if (rand() < 0.3 * P.plants) tuft(q, 0.2 + rand() * 0.5)
     const sapling = (x: number, z: number, h: number, g = -1) => {
       const tn: Node[] = [{ p: [x, 0, z], parent: -1, d: 0, kids: 0 }]
       for (let y = 0.3; y < h * 0.4; y += 0.3) tn.push({ p: [x + Math.sin(y) * 0.05, y, z], parent: tn.length - 1, d: 0, kids: 0 })
@@ -264,9 +341,17 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     for (let i = 0; i < 16; i++) { const a = rand() * TAU, R = 6 + rand() * 23, x = Math.cos(a) * R, z = Math.sin(a) * R; if (Math.hypot(x + 4, z - 3) > 10 && Math.hypot(x - 13, z + 9) > 10) sapling(x, z, 7 + rand() * 6) }
     for (let i = 0; i < 260 * P.plants; i++) { const a = rand() * TAU, R = Math.sqrt(rand()) * 75; if (!asphalt(R)) tuft([Math.cos(a) * R, 0, Math.sin(a) * R], 0.3 + rand() * 0.5) }
     // ---- street furniture as points
+    const pcl = new Cloud(rand, cl.k) // dense props (cars, shelters, kiosks, signs, the pavilion)
     const lampPos: V3[] = []
     for (let i = 0; i < 18; i++) {
       const a = (i / 18) * TAU + 0.1, R = ROAD_OUT + 1.6, c = Math.cos(a), s = Math.sin(a), lean = (rand() - 0.5) * 0.35
+      if (rand() < 0.22 * DB) { // toppled: the pole lies across the pavement, the head broken off beside it
+        const d = rand() * TAU, base: V3 = [c * R, 0, s * R], end: V3 = [c * R + Math.cos(d) * 6.6, 0.12, s * R + Math.sin(d) * 6.6]
+        cl.rod([base[0], 0.1, base[2]], end, 60, METAL, 0.14); cl.rod(base, [c * R, 0.6, s * R], 60, METAL, 0.3)
+        cl.box([end[0] + 0.8, 0.12, end[2] + 0.5], [Math.cos(d + 1), 0, Math.sin(d + 1)], [-Math.sin(d + 1), 0, Math.cos(d + 1)], 0.35, 0.18, 0.7, 500, RUST)
+        tuft([c * R, 0, s * R], 0.6)
+        continue
+      }
       const base: V3 = [c * R, 0, s * R], top: V3 = [c * R + lean, 7, s * R]
       cl.rod(base, top, 60, METAL, 0.12); cl.rod(base, [c * R, 0.6, s * R], 60, METAL, 0.3)
       const head: V3 = [c * (R - 2) + lean, 7.25, s * (R - 2)]
@@ -280,63 +365,101 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
         for (const t of [-0.8, 0.8]) cl.rod(add(bc, T, t), add(add(bc, T, t), Y, 0.45), 60, METAL)
       }
     }
-    // the bus stop: a concrete shell (a quarter of a cylinder) with a bench and a sign
+    // road signs: bent poles, rusted plates with holes
+    for (let i = 0; i < 6; i++) {
+      const a = rand() * TAU, R = ROAD_OUT + 0.8, c = Math.cos(a), s = Math.sin(a), T: V3 = [-s, 0, c], N: V3 = [c, 0, s]
+      const base: V3 = [c * R, 0, s * R], kinkY = 1.2 + rand() * 0.8, lean = (rand() - 0.5) * 0.8
+      const mid: V3 = [base[0], kinkY, base[2]], tp: V3 = add(add(mid, T, lean), Y, 1.6)
+      pcl.rod(base, mid, 60, METAL, 0.05); pcl.rod(mid, tp, 60, METAL, 0.05)
+      const tri = rand() < 0.5, sd = rand() * 9
+      for (let j = 0; j < 900 * pcl.k; j++) {
+        const u = rand() * 2 - 1, v = rand() * 2 - 1
+        if (tri ? v < -0.8 || Math.abs(u) > (1 - (v + 0.8) / 1.8) * 0.9 : u * u + v * v > 1) continue
+        const r = vnoise(u * 3 + sd, v * 3, 2)
+        if (r > 0.75) continue
+        pcl.pt(add(add(add(tp, T, u * 0.4 + lean * 0.1), Y, v * 0.4 + 0.3), N, -0.03), r > 0.55 ? RUST : [0.22, 0.1, 0.08])
+      }
+    }
+    // the bus stop: a concrete shell (a quarter of a cylinder) whose far half has collapsed onto the bench
     {
       const a = 0.42, c = Math.cos(a), s = Math.sin(a), C: V3 = [c * (ROAD_OUT + 2.3), 0, s * (ROAD_OUT + 2.3)], T: V3 = [-s, 0, c], N: V3 = [c, 0, s]
-      for (let i = 0; i < 9000 * cl.k; i++) { const t = rand() * Math.PI * 0.55, u = (rand() - 0.5) * 6, r = 2.6; cl.pt(add(add(add(C, T, u), N, Math.cos(t) * r * 0.5), Y, Math.sin(t) * r + 0.2), sc(concrete(add(N, Y, 0.5), 0, 2, 0), 1.2) as RGB) }
-      for (let j = 0; j < 3; j++) cl.rod(add(add(C, T, -2.4), [N[0] * (0.1 + j * 0.12), 0.48, N[2] * (0.1 + j * 0.12)], 1), add(add(C, T, 2.4), [N[0] * (0.1 + j * 0.12), 0.48, N[2] * (0.1 + j * 0.12)], 1), 80, [0.2, 0.15, 0.1], 0.02)
+      for (let i = 0; i < 9000 * pcl.k; i++) {
+        const t = rand() * Math.PI * 0.55, u = (rand() - 0.5) * 6, r = 2.6
+        let y = Math.sin(t) * r + 0.2, nn = Math.cos(t) * r * 0.5
+        const col = smoothstep(0.2, 2.2, u)
+        if (col > 0 && vnoise(u * 2, t * 3, 5) > 0.82) continue
+        y = y * (1 - 0.78 * col) + 0.15 * col * vnoise(u * 3, t, 2); nn = nn + col * 0.6 * Math.sin(t * 2)
+        pcl.pt(add(add(add(C, T, u), N, nn), Y, y), sc(concrete(add(N, Y, 0.5), 0, 2, 0), 1.2) as RGB)
+      }
+      for (let j = 0; j < 500 * pcl.k; j++) { const u = 1 + rand() * 2.5, r = rand() * 1.4; pcl.pt(add(add(add(C, T, u), N, (rand() - 0.5) * 2.4), Y, rand() * 0.4 * (1 - r / 1.4)), sc(PLASTER, 0.8) as RGB) }
+      for (let k = 0; k < 6; k++) { const b0 = add(add(C, T, 0.6 + rand() * 0.3), Y, 0.4 + rand() * 1.8); pcl.rod(b0, add(add(b0, T, 0.3 + rand() * 0.5), Y, -0.3 * rand()), 90, RUST, 0.01) }
+      for (let j = 0; j < 3; j++) pcl.rod(add(add(C, T, -2.4), [N[0] * (0.1 + j * 0.12), 0.48, N[2] * (0.1 + j * 0.12)], 1), add(add(C, T, 2.4), [N[0] * (0.1 + j * 0.12), 0.48, N[2] * (0.1 + j * 0.12)], 1), 80, [0.2, 0.15, 0.1], 0.02)
       const sp = add(add(C, T, 3.6), N, -0.8)
-      cl.rod(sp, add(sp, Y, 2.6), 60, METAL, 0.05); cl.quad(add(add(sp, Y, 2.2), T, -0.3), sc(T, 0.6), [0, 0.5, 0], 900, () => [0.25, 0.25, 0.2])
+      pcl.rod(sp, add(sp, Y, 2.6), 60, METAL, 0.05); pcl.quad(add(add(sp, Y, 2.2), T, -0.3), sc(T, 0.6), [0, 0.5, 0], 900, () => [0.25, 0.25, 0.2])
     }
     // kiosks: a box with a window band, a roof overhang and a sign
     for (const [a, R] of [[1.9, ROAD_OUT + 3.2], [3.55, ROAD_IN - 4]] as [number, number][]) {
       const c = Math.cos(a), s = Math.sin(a), C: V3 = [c * R, 1.3, s * R], T: V3 = [-s, 0, c], N: V3 = [c, 0, s]
-      cl.box(C, T, N, 3, 2.6, 2.2, 140, sc(PLASTER, 0.75) as RGB, false)
-      cl.quad(add(add(C, T, -1.4), [N[0] * -1.12, -0.1, N[2] * -1.12], 1), sc(T, 2.8), [0, 0.9, 0], 70, () => GLASS, (u) => (u * 8) % 1 > 0.08)
-      cl.quad(add(add(C, T, -1.8), [N[0] * -1.6, 1.35, N[2] * -1.6], 1), sc(T, 3.6), sc(N, 3.2), 150, () => METAL)
-      cl.box(add(C, Y, 1.7), T, N, 2.4, 0.5, 0.2, 400, [0.22, 0.18, 0.14])
+      pcl.box(C, T, N, 3, 2.6, 2.2, 140, sc(PLASTER, 0.75) as RGB, false)
+      pcl.quad(add(add(C, T, -1.4), [N[0] * -1.12, -0.1, N[2] * -1.12], 1), sc(T, 2.8), [0, 0.9, 0], 70, () => GLASS, (u) => (u * 8) % 1 > 0.08)
+      pcl.quad(add(add(C, T, -1.8), [N[0] * -1.6, 1.35, N[2] * -1.6], 1), sc(T, 3.6), sc(N, 3.2), 150, () => METAL)
+      pcl.box(add(C, Y, 1.7), T, N, 2.4, 0.5, 0.2, 400, [0.22, 0.18, 0.14])
     }
-    // abandoned cars
-    for (let k = 0; k < 4; k++) {
-      const a = rand() * TAU, R = RING + (rand() - 0.5) * 6, c = Math.cos(a), s = Math.sin(a), yaw = (rand() - 0.5) * 0.7
-      const T: V3 = [-s * Math.cos(yaw) + c * Math.sin(yaw), 0, c * Math.cos(yaw) + s * Math.sin(yaw)], N: V3 = [-T[2], 0, T[0]], C: V3 = [c * R, 0, s * R]
-      cl.box(add(C, Y, 0.65), T, N, 4.2, 0.6, 1.7, 160, METAL); cl.box(add(add(C, Y, 1.2), T, -0.2), T, N, 2.2, 0.5, 1.55, 120, [0.1, 0.11, 0.12])
-      for (const u of [-1.4, 1.4]) for (const v of [-0.85, 0.85]) cl.circle(add(add(add(C, T, u), N, v), Y, 0.33), T, Y, 0.32, 140, [0.06, 0.06, 0.06], 0.06)
+    // abandoned cars: old saloons and a van, rusting where they stopped (one with a tree through the roof)
+    const carSpots: [number, number, number, Parameters<typeof car>[3]][] = [
+      [0.25, RING - 1.8, 0.25, { doorOpen: true, flat: [0, 2] }],
+      [1.2, RING + 2.4, -0.35, { bonnetOpen: true, missing: 3, flat: [1] }],
+      [2.35, RING - 0.5, 0.15, { van: true, flat: [1, 3] }],
+      [3.4, RING + 1.6, 0.6, { tree: true, flat: [0, 1, 2] }],
+      [4.6, RING - 2.6, -0.2, { flat: [2], doorOpen: true }],
+      [5.55, ROAD_OUT + 4.2, 1.45, { van: true, missing: 0 }],
+    ]
+    const carCams: { pos: V3; at: V3 }[] = []
+    for (const [a, R, yaw, o] of carSpots) {
+      const c = Math.cos(a), s2 = Math.sin(a), C: V3 = [c * R, 0, s2 * R], heading = Math.atan2(c, -s2) + yaw
+      const tp = car(pcl, C, heading, { ...o, seed: a * 10 })
+      if (tp) sapling(tp[0], tp[2], 5 + rand() * 2)
+      carCams.push({ pos: [C[0] + c * 4.5 + -s2 * 3.5, 2.0, C[2] + s2 * 4.5 + c * 3.5], at: [C[0], 0.8, C[2]] })
     }
     // ---- the Ferris wheel (own design) as points: trussed double rim, spokes, hub, A-frame legs, gondolas
     const WC: V3 = [-4, 16, 3], WR = 13, wa = 0.7, WX: V3 = [Math.cos(wa), 0, Math.sin(wa)], WZ: V3 = [-Math.sin(wa), 0, Math.cos(wa)]
     const wp = (r: number, t: number, z: number): V3 => add(add([WC[0], WC[1] + Math.sin(t) * r, WC[2]], WX, Math.cos(t) * r), WZ, z)
     const WM: RGB = [0.12, 0.12, 0.13], wheelAttr: V3[] = []
-    const wrod = (a: V3, b: V3, d = 40, r = 0.08) => { cl.rod(a, b, d, WM, r); for (let k = 0; k < 2; k++) { const t = rand(); wheelAttr.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]) } }
-    for (const z of [-1.1, 1.1]) { cl.circle([WC[0] + WZ[0] * z, WC[1], WC[2] + WZ[2] * z], WX, Y, WR, 90, WM, 0.2); cl.circle([WC[0] + WZ[0] * z, WC[1], WC[2] + WZ[2] * z], WX, Y, WR - 1.2, 60, WM, 0.12) }
+    // the wheel is its own cloud: legs stay (tag 0), the rim turns (tag 1), the cabins swing on their pivots (tag 2)
+    const wcl = new Cloud(rand, cl.k); wcl.T = []
+    const wtag = (kind: number, piv: V3 = [0, 0, 0], ph = 0) => { wcl.tag = [kind, piv[0], piv[1], piv[2], ph] }
+    const wrod = (a: V3, b: V3, d = 40, r = 0.08, attr = false) => { wcl.rod(a, b, d, WM, r); if (attr) for (let k = 0; k < 6; k++) { const t = rand(); wheelAttr.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]) } }
+    wtag(1)
+    for (const z of [-1.1, 1.1]) { wcl.circle([WC[0] + WZ[0] * z, WC[1], WC[2] + WZ[2] * z], WX, Y, WR, 90, WM, 0.2); wcl.circle([WC[0] + WZ[0] * z, WC[1], WC[2] + WZ[2] * z], WX, Y, WR - 1.2, 60, WM, 0.12) }
     for (let i = 0; i < 48; i++) { const t0 = (i / 48) * TAU, t1 = ((i + 1) / 48) * TAU; for (const z of [-1.1, 1.1]) wrod(wp(WR, t0, z), wp(WR - 1.2, t1, z), 30, 0.05); if (i % 2 === 0) wrod(wp(WR, t0, -1.1), wp(WR, t0, 1.1), 30, 0.05) }
     for (let i = 0; i < 24; i++) { const t = (i / 24) * TAU; for (const z of [-1.1, 1.1]) wrod(wp(0.9, t, z * 0.6), wp(WR - 1.2, t, z), 25, 0.04) }
-    for (const z of [-1.3, 1.3]) cl.circle([WC[0] + WZ[0] * z, WC[1], WC[2] + WZ[2] * z], WX, Y, 0.9, 200, WM, 0.1)
-    for (const z of [-3.5, 3.5]) for (const s of [-1, 1]) { const foot = add(add([WC[0], 0, WC[2]], WX, s * 7), WZ, z); wrod(foot, wp(0, 0, z * 0.45), 60, 0.35); wrod(add(foot, WX, -s * 0.8), wp(0, 0, z * 0.45), 50, 0.15) }
+    for (const z of [-1.3, 1.3]) wcl.circle([WC[0] + WZ[0] * z, WC[1], WC[2] + WZ[2] * z], WX, Y, 0.9, 200, WM, 0.1)
+    wtag(0)
+    for (const z of [-3.5, 3.5]) for (const s of [-1, 1]) { const foot = add(add([WC[0], 0, WC[2]], WX, s * 7), WZ, z); wrod(foot, wp(0, 0, z * 0.45), 60, 0.35, true); wrod(add(foot, WX, -s * 0.8), wp(0, 0, z * 0.45), 50, 0.15, true) }
     for (let i = 0; i < 16; i++) {
       const t = (i / 16) * TAU + 0.1, hang = wp(WR, t, 0), c: V3 = [hang[0] + (rand() - 0.5) * 0.3, hang[1] - 2.3, hang[2]]
-      cl.rod(hang, [c[0], c[1] + 1.0, c[2]], 40, WM, 0.04)
+      wtag(2, hang, i * 1.7 + rand())
+      wcl.rod(hang, [c[0], c[1] + 1.0, c[2]], 40, WM, 0.04)
       // a cabin: a rounded shell with a window band and a cap
       for (let j = 0; j < 900 * cl.k; j++) {
         const th = rand() * TAU, ph = Math.acos(rand() * 2 - 1), x = Math.sin(ph) * Math.cos(th), yy = Math.cos(ph), z = Math.sin(ph) * Math.sin(th)
         if (yy > -0.1 && yy < 0.45 && rand() < 0.85) continue
-        cl.pt(add(add([c[0], c[1] + yy * 1.0, c[2]], WX, x * 1.0), WZ, z * 0.85), yy > 0.45 ? [0.14, 0.1, 0.08] : [0.1, 0.1, 0.11])
+        wcl.pt(add(add([c[0], c[1] + yy * 1.0, c[2]], WX, x * 1.0), WZ, z * 0.85), yy > 0.45 ? [0.14, 0.1, 0.08] : [0.1, 0.1, 0.11])
       }
-      wheelAttr.push(c)
     }
     // ---- the bumper-car pavilion: a floor plate, posts, a flat roof with a ceiling grid, cars on poles, a fence
     {
       const C: V3 = [14, 0, -10], a = 0.4, T: V3 = [Math.cos(a), 0, Math.sin(a)], N: V3 = [-Math.sin(a), 0, Math.cos(a)]
-      cl.quad(add(add(C, T, -8), N, -5), sc(T, 16), sc(N, 10), 60, (s, t) => (((s * 16) | 0) + ((t * 10) | 0)) % 2 ? [0.12, 0.12, 0.13] : [0.16, 0.15, 0.15])
-      for (const u of [-8, -2.7, 2.7, 8]) for (const v of [-5, 5]) cl.rod(add(add(C, T, u), N, v), add(add(add(C, T, u), N, v), Y, 4.2), 50, METAL, 0.12)
-      cl.quad(add(add(add(C, T, -8.5), N, -5.5), Y, 4.3), sc(T, 17), sc(N, 11), 40, () => sc(METAL, 1.2) as RGB)
-      for (let u = -8; u <= 8; u += 1) cl.rod(add(add(add(C, T, u), N, -5), Y, 4.1), add(add(add(C, T, u), N, 5), Y, 4.1), 25, RUST, 0.01)
+      pcl.quad(add(add(C, T, -8), N, -5), sc(T, 16), sc(N, 10), 60, (s, t) => (((s * 16) | 0) + ((t * 10) | 0)) % 2 ? [0.12, 0.12, 0.13] : [0.16, 0.15, 0.15])
+      for (const u of [-8, -2.7, 2.7, 8]) for (const v of [-5, 5]) pcl.rod(add(add(C, T, u), N, v), add(add(add(C, T, u), N, v), Y, 4.2), 50, METAL, 0.12)
+      pcl.quad(add(add(add(C, T, -8.5), N, -5.5), Y, 4.3), sc(T, 17), sc(N, 11), 40, () => sc(METAL, 1.2) as RGB)
+      for (let u = -8; u <= 8; u += 1) pcl.rod(add(add(add(C, T, u), N, -5), Y, 4.1), add(add(add(C, T, u), N, 5), Y, 4.1), 25, RUST, 0.01)
       for (let k = 0; k < 6; k++) {
         const p = add(add(C, T, (rand() - 0.5) * 13), N, (rand() - 0.5) * 7), yaw = rand() * TAU, X2: V3 = [Math.cos(yaw), 0, Math.sin(yaw)], Z2: V3 = [-Math.sin(yaw), 0, Math.cos(yaw)]
-        cl.box(add(p, Y, 0.4), X2, Z2, 2.0, 0.55, 1.3, 260, [0.24, 0.14, 0.12]); cl.circle(add(p, Y, 0.25), X2, Z2, 1.1, 120, [0.08, 0.08, 0.08], 0.08)
-        cl.box(add(add(p, Y, 0.85), X2, -0.3), X2, Z2, 0.6, 0.4, 0.9, 260, [0.18, 0.12, 0.1]); cl.rod(add(add(p, Y, 0.7), X2, -0.8), add(add(p, Y, 4.1), X2, -0.8), 40, METAL, 0.02)
+        pcl.box(add(p, Y, 0.4), X2, Z2, 2.0, 0.55, 1.3, 260, [0.24, 0.14, 0.12]); pcl.circle(add(p, Y, 0.25), X2, Z2, 1.1, 120, [0.08, 0.08, 0.08], 0.08)
+        pcl.box(add(add(p, Y, 0.85), X2, -0.3), X2, Z2, 0.6, 0.4, 0.9, 260, [0.18, 0.12, 0.1]); pcl.rod(add(add(p, Y, 0.7), X2, -0.8), add(add(p, Y, 4.1), X2, -0.8), 40, METAL, 0.02)
       }
-      for (let u = -8; u < 8; u += 0.6) for (const v of [-5.3, 5.3]) cl.rod(add(add(C, T, u), N, v), add(add(add(C, T, u), N, v), Y, 1.0), 30, METAL, 0.02)
+      for (let u = -8; u < 8; u += 0.6) for (const v of [-5.3, 5.3]) pcl.rod(add(add(C, T, u), N, v), add(add(add(C, T, u), N, v), Y, 1.0), 30, METAL, 0.02)
     }
     // ---- mycelium (fine glowing lines): the ground from the park, then facades and the wheel where it arrives
     const net = new Sketch()
@@ -350,8 +473,9 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     const flatG = (p: V3): V3 => [p[0], 0.05, p[2]]
     colonize(gn, 0, ga, { infl: 6, kill: 1.0, step: 0.7, iters: 400, wobble: 0.5, rand, flat: flatG })
     smoothTree(gn, 2, flatG)
+    const gnM = meander(gn, { amp: 0.55, freq: 0.6, sub: 4, kink: 0.05, rand, keep: flatG, seed: 3 })
     const arrive = (p: V3) => { let bd = Infinity, g = 0; for (let i = 0; i < gn.length; i += 2) { const d = Math.hypot(gn[i].p[0] - p[0], gn[i].p[2] - p[2]); if (d < bd) { bd = d; g = gn[i].d } } return g + bd }
-    const sets: Node[][] = [gn]
+    const sets: Node[][] = [gnM]
     for (const f of nearF) {
       const off = 0.3, nA = Math.min(360, Math.round(f.w * f.h * 0.13 * P.veins)), fn: Node[] = []
       for (let s = 0; s < 2; s++) { const p = at(f, f.w * (0.2 + 0.6 * rand()), 0.05, off); fn.push({ p, parent: -1, d: arrive(p), kids: 0 }) }
@@ -360,18 +484,18 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       const flat = (p: V3): V3 => { const dx = p[0] - f.o[0], dz = p[2] - f.o[2]; return at(f, Math.max(0, Math.min(f.w, dx * f.u[0] + dz * f.u[2])), Math.max(0.05, Math.min(f.h + 0.5, p[1])), off) }
       colonize(fn, 0, fa, { infl: 3.5, kill: 0.6, step: 0.4, iters: 220, wobble: 0.6, rand, flat })
       smoothTree(fn, 2, flat)
-      sets.push(fn)
+      sets.push(meander(fn, { amp: 0.4, freq: 0.8, sub: 3, kink: 0.06, rand, keep: flat, seed: f.o[0] }))
     }
     const wn: Node[] = []
     for (const z of [-3.5, 3.5]) for (const s of [-1, 1]) { const p = add(add([WC[0], 0.05, WC[2]], WX, s * 7), WZ, z); wn.push({ p, parent: -1, d: arrive(p), kids: 0 }) }
     colonize(wn, 0, wheelAttr.filter(() => rand() < 0.8 * Math.min(1.4, P.veins)), { infl: 4, kill: 0.6, step: 0.35, iters: 300, wobble: 0.5, rand })
-    sets.push(wn)
+    sets.push(meander(wn, { amp: 0.25, freq: 1.2, sub: 3, kink: 0.05, rand, seed: 7 }))
     const dMax = Math.max(...sets.flatMap((s) => s.map((n) => n.d)))
-    const hy = hyphae(net, rand, { curl: 1.0, step: 0.12 })
+    const hy = hyphae(net, rand, { curl: 1.8, step: 0.07 })
     for (const s of sets) {
       for (const n of s) n.d /= dMax
-      cords(net, s, { col: (n) => myc(n.p[1]), emit: () => 0.8, radius: 7, maxK: 5 })
-      for (const n of s) if (rand() < 0.2 * P.veins) { const a = rand() * TAU; hy.grow(n.p, [Math.cos(a), (rand() - 0.5) * (s === gn ? 0 : 1.5), Math.sin(a)], n.d, 0.4 + rand() * 1.0, 0.55, myc(n.p[1]), s === gn ? flatG : (p) => p, 2, 0.45, 0.004) }
+      cords(net, s, { col: (n) => myc(n.p[1]), emit: () => 0.8, radius: 4, maxK: 3, w: 0.8 })
+      for (const n of s) if (rand() < 0.07 * P.veins) { const a = rand() * TAU; hy.grow(n.p, [Math.cos(a), (rand() - 0.5) * (s === gnM ? 0 : 1.5), Math.sin(a)], n.d, 0.4 + rand() * 1.0, 0.5, myc(n.p[1]), s === gnM ? flatG : (p) => p, 2, 0.45, 0.004) }
     }
     // ---- a few windows smoulder (an uneven glow low in the window), one lamp too
     const ember = new Sketch()
@@ -394,14 +518,32 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     U.uFillW.value = 0.05
     const CU: CloudU = { uGain: { value: 1 }, uScanO: { value: [0, 0, 0] }, uScanR: { value: 0 }, uVel: { value: [0, 0, 0] }, uFogK: { value: 0.016 }, uPx: U.uPx }
     const Ue: KitU = { ...U, uLight: { value: 1 } }
+    const WU: WheelU = { uWC: { value: [...WC] }, uWAx: { value: [...WZ] }, uTh: { value: 0 }, uSw: { value: 0 }, uT: { value: 0 } }
+    // the wind: a slow irregular sway of the rim (periodic in the loop), the cabins swinging behind it
+    const theta = (ph: number, w: number) => 0.06 * w * (0.55 * Math.sin(TAU * ph * 2 + 0.3) + 0.3 * Math.sin(TAU * ph * 5 + 1.1) + 0.15 * Math.sin(TAU * ph * 9 + 2.0))
+    const gust = (ph: number) => 0.5 + 0.5 * (0.6 * Math.sin(TAU * ph * 3 + 0.7) + 0.4 * Math.sin(TAU * ph * 7 + 2.1))
+    let audio: DistrictAudio | null = null, soundOn = false, lastPh = -1
+    if (!opts.capture) {
+      document.querySelector('.ctl')?.remove()
+      const bar = document.createElement('div'); bar.className = 'ctl'
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = '♪ Włącz dźwięk'; b.setAttribute('aria-pressed', 'false')
+      b.addEventListener('click', () => {
+        if (!audio) audio = new DistrictAudio()
+        soundOn = !soundOn
+        if (soundOn) void audio.ctx.resume(); else void audio.ctx.suspend()
+        b.textContent = soundOn ? '♪ Wycisz' : '♪ Włącz dźwięk'; b.setAttribute('aria-pressed', String(soundOn))
+      })
+      bar.append(b); document.body.append(bar)
+    }
+    const carCam = Number(new URLSearchParams(location.search).get('carcam') ?? -1)
     const lampH = halo(lampEmber, [1, 0.5, 0.2], 60, U, true)
     objs.push(
-      ...cloudObjects(cl, U, CU, small ? 0 : 2),
+      ...cloudObjects(cl, U, CU, small ? 0 : 2), ...cloudObjects(wcl, U, CU, 0, WU), ...cloudObjects(pcl, U, CU, small ? 0 : 3, undefined, true),
       fillMesh(ember, Ue, { mode: 'add', pop: 0, depth: true }), strandMesh(net, U, { lit: 0.4, fog: 0.013, depth: true }), dotPoints(net, U, { size: 1.5, depth: true, fog: 0.02 }),
       strandMesh(plants, U, { lit: 0.4, fog: 0.013, depth: true }), lampH.obj, ...M.objs,
     )
     for (const o of objs) { o.frustumCulled = false; st.scene.add(o) }
-    ;(window as unknown as { __districtStats: unknown }).__districtStats = { points: cl.P.length / 3, strands: net.E.length + plants.E.length, buildMs: Math.round(performance.now() - T0) }
+    ;(window as unknown as { __districtStats: unknown }).__districtStats = { points: (cl.P.length + pcl.P.length + wcl.P.length) / 3, strands: net.E.length + plants.E.length, buildMs: Math.round(performance.now() - T0) }
     return (phase, p) => {
       const s = storyAt(phase, 0.1)
       U.uFront.value = s.front; U.uRetract.value = s.retract
@@ -412,13 +554,23 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       setLight(U, 3, lampEmber, [0.6 * p.smoulder * br(5), 0.28 * p.smoulder * br(5), 0.1 * p.smoulder * br(5)], 0.3)
       lampH.k.value = 0.5 * p.smoulder * br(5)
       M.update(phase, p.light, p.eyes)
+      const th = theta(phase, p.wind), dph = 0.002
+      WU.uTh.value = th; WU.uSw.value = 0.09 * p.wind * (0.6 + 0.4 * gust(phase)); WU.uT.value = phase * TAU
+      if (audio && soundOn && lastPh >= 0) {
+        const loopS = p.loop || 60, dt = Math.max(0.001, (((phase - lastPh) % 1 + 1) % 1) * loopS)
+        const w = (theta(phase + dph, p.wind) - th) / (dph * loopS)
+        const sw = WU.uSw.value * (3 * Math.cos(phase * TAU * 3) + 0.45 * 7 * Math.cos(phase * TAU * 7)) * TAU / loopS
+        if (dt < 0.5) audio.update(w, sw, Math.min(1, p.wind / 1.5), gust(phase), dt, p.volume)
+      }
+      lastPh = phase
       // the walk round the ring; portrait screens rise and look across the park, so the district reads in layers
       const { w, h } = st.size(), portrait = h > w * 1.15
       const a = phase * TAU, R = portrait ? RING + 5 : RING + 1.5, H = portrait ? p.tall : p.height
       const pos: V3 = [Math.cos(a) * R, H + 0.04 * Math.sin(phase * TAU * 30), Math.sin(a) * R]
       const tan: V3 = [-Math.sin(a), 0, Math.cos(a)], inw: V3 = [-Math.cos(a), 0, -Math.sin(a)]
       cam.position.set(...pos)
-      if (portrait) cam.lookAt(pos[0] + (tan[0] * 0.3 + inw[0] * 0.95) * 30, H * 0.72, pos[2] + (tan[2] * 0.3 + inw[2] * 0.95) * 30)
+      if (carCam >= 0 && carCams[carCam]) { const cc = carCams[carCam]; cam.position.set(...cc.pos); cam.lookAt(...cc.at); return }
+      if (portrait) cam.lookAt(pos[0] + (tan[0] * 0.3 + inw[0] * 0.95) * 30, H * 0.92, pos[2] + (tan[2] * 0.3 + inw[2] * 0.95) * 30)
       else cam.lookAt(pos[0] + (tan[0] * 0.62 + inw[0] * 0.78) * 20, H + 5.5, pos[2] + (tan[2] * 0.62 + inw[2] * 0.78) * 20)
       // the scan: a ring sweeping out from the walker four times a loop; streaks trail along the walk
       CU.uGain.value = p.gain; CU.uScanO.value = [pos[0], 0, pos[2]]; CU.uScanR.value = ((phase * 4) % 1) * 70 * (p.scan > 0 ? 1 : 0) + (p.scan > 0 ? 0 : 1e4)

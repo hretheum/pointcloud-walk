@@ -8,8 +8,10 @@ import { Sketch, strandMesh, dotPoints, smoothstep, TAU, type V3, type RGB, type
 /** a growing point cloud: positions and colours */
 export class Cloud {
   P: number[] = []; C: number[] = []
+  /** optional per-point tag (kind, pivot x/y/z, phase) for moving parts such as the Ferris wheel */
+  T: number[] | null = null; tag: number[] = [0, 0, 0, 0, 0]
   constructor(public rand: () => number, public k = 1) {}
-  pt(p: V3, c: RGB) { this.P.push(p[0], p[1], p[2]); this.C.push(c[0], c[1], c[2]) }
+  pt(p: V3, c: RGB) { this.P.push(p[0], p[1], p[2]); this.C.push(c[0], c[1], c[2]); if (this.T) this.T.push(...this.tag) }
   /** points on a parallelogram o + u*s + v*t (s, t in 0..1), density per m², keep(s, t) filters, col(s, t) colours */
   quad(o: V3, u: V3, v: V3, dens: number, col: (s: number, t: number) => RGB, keep?: (s: number, t: number) => boolean, jit = 0, n?: V3) {
     const lu = Math.hypot(...u), lv = Math.hypot(...v), N = Math.round(lu * lv * dens * this.k * (0.85 + this.rand() * 0.3))
@@ -43,14 +45,30 @@ export class Cloud {
 }
 
 export interface CloudU { uGain: { value: number }; uScanO: { value: number[] }; uScanR: { value: number }; uVel: { value: number[] }; uFogK: { value: number }; uPx: { value: number } }
+/** the wheel's motion: centre, axis, rim angle, gondola swing amplitude and the loop clock (radians) */
+export interface WheelU { uWC: { value: number[] }; uWAx: { value: number[] }; uTh: { value: number }; uSw: { value: number }; uT: { value: number } }
 
-const CLOUD_VERT = (streak: boolean) => /* glsl */ `
+const WHEEL_GLSL = /* glsl */ `
+attribute vec4 aTag; attribute float aPh;
+uniform vec3 uWC; uniform vec3 uWAx; uniform float uTh; uniform float uSw; uniform float uT;
+vec3 rotA(vec3 v, vec3 ax, float a) { return v * cos(a) + cross(ax, v) * sin(a) + ax * dot(ax, v) * (1.0 - cos(a)); }
+vec3 wheelMove(vec3 p) {
+  if (aTag.x > 0.5 && aTag.x < 1.5) return uWC + rotA(p - uWC, uWAx, uTh);
+  if (aTag.x > 1.5) {
+    vec3 piv = uWC + rotA(aTag.yzw - uWC, uWAx, uTh);
+    float sw = uSw * (sin(uT * 3.0 + aPh) + 0.45 * sin(uT * 7.0 + aPh * 2.3)) - uTh * 0.6;
+    return piv + rotA(p - aTag.yzw, uWAx, sw);
+  }
+  return p;
+}`
+const CLOUD_VERT = (streak: boolean, wheel = false, dense = false) => /* glsl */ `
 attribute vec3 col; ${streak ? 'attribute float aEnd;' : ''}
+${wheel ? WHEEL_GLSL : ''}
 uniform float uGain; uniform vec3 uScanO; uniform float uScanR; uniform vec3 uVel; uniform float uFogK; uniform float uPx;
 uniform vec3 uLP[4]; uniform vec3 uLC[4]; uniform float uLK[4];
 varying vec3 vC;
 void main() {
-  vec3 p = position ${streak ? '- uVel * aEnd' : ''};
+  vec3 p = ${wheel ? 'wheelMove(position)' : 'position'} ${streak ? '- uVel * aEnd' : ''};
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   float d = -mv.z;
   // the scanner's own light: close is brightest; fog far away; a scan ring sweeping out from the walker
@@ -59,17 +77,23 @@ void main() {
   vec3 warm = vec3(0.0);
   for (int i = 0; i < 4; i++) { vec3 l = uLP[i] - position; warm += uLC[i] / (1.0 + dot(l, l) * uLK[i]); }
   vC = (col * near * ring + col * warm * 1.6 + warm * 0.03) * exp(-d * uFogK) * uGain ${streak ? '* (1.0 - aEnd * 0.9) * 0.55' : ''};
+  ${dense ? '// dense props: once points shrink to a pixel they pile up, so dim them with the square of the distance\n  vC *= min(1.0, pow(14.0 / d, 2.0));' : ''}
   gl_PointSize = clamp(16.0 / d, 1.0, 3.2) * uPx;
   gl_Position = projectionMatrix * mv;
 }`
 const CLOUD_FRAG = (streak: boolean) => `varying vec3 vC; void main(){ ${streak ? '' : 'vec2 q = gl_PointCoord - 0.5; float m = smoothstep(0.5, 0.15, length(q));'} gl_FragColor = vec4(vC${streak ? '' : ' * m'}, 1.0); }`
 
 /** the cloud as points (and, optionally, streaks for every `every`-th point), depth-tested against the occluders */
-export function cloudObjects(cl: Cloud, U: KitU, CU: CloudU, streakEvery: number): Object3D[] {
-  const uniforms = { ...CU, uLP: U.uLP, uLC: U.uLC, uLK: U.uLK }
-  const mat = (streak: boolean) => new ShaderMaterial({ transparent: true, depthWrite: false, depthTest: true, blending: AdditiveBlending, uniforms, vertexShader: CLOUD_VERT(streak), fragmentShader: CLOUD_FRAG(streak) })
+export function cloudObjects(cl: Cloud, U: KitU, CU: CloudU, streakEvery: number, WU?: WheelU, dense = false): Object3D[] {
+  const uniforms = { ...CU, uLP: U.uLP, uLC: U.uLC, uLK: U.uLK, ...(WU ?? {}) }
+  const mat = (streak: boolean) => new ShaderMaterial({ transparent: true, depthWrite: false, depthTest: true, blending: AdditiveBlending, uniforms, vertexShader: CLOUD_VERT(streak, !!WU, dense), fragmentShader: CLOUD_FRAG(streak) })
   const g = new BufferGeometry()
   g.setAttribute('position', new Float32BufferAttribute(cl.P, 3)); g.setAttribute('col', new Float32BufferAttribute(cl.C, 3))
+  if (WU && cl.T) {
+    const n = cl.P.length / 3, tg = new Float32Array(n * 4), ph = new Float32Array(n)
+    for (let i = 0; i < n; i++) { for (let j = 0; j < 4; j++) tg[i * 4 + j] = cl.T[i * 5 + j]; ph[i] = cl.T[i * 5 + 4] }
+    g.setAttribute('aTag', new Float32BufferAttribute(tg, 4)); g.setAttribute('aPh', new Float32BufferAttribute(ph, 1))
+  }
   const out: Object3D[] = [new Points(g, mat(false))]
   if (streakEvery > 0) {
     const n = Math.floor(cl.P.length / 3 / streakEvery), P = new Float32Array(n * 6), C = new Float32Array(n * 6), E = new Float32Array(n * 2)
