@@ -26,9 +26,37 @@ export const PLACES: Record<string, PlaceCfg> = {
     ground: { road: 'asphalt', walk: 'slabs', sett: [0.17, 0.16, 0.15], asphalt: [0.1, 0.1, 0.11], slab: [0.17, 0.17, 0.16], kerb: [0.28, 0.27, 0.25] },
     eye: 3.2, ahead: 40, lean: 0, tallEye: 6,
     defaults: {
-      desktop: { gain: 0.65, light: 2.5, decay: 2, facade: 2, ambient: 0.6, veins: 2.5, eye: 14, camTilt: -13, scan: 2, plants: 2.5, veg: 1, wander: 0.35 },
-      phone: { gain: 0.7, light: 2.5, decay: 2, facade: 1.4, ambient: 0.6, veins: 1.8, eye: 10, camTilt: -12, scan: 2, plants: 2, veg: 1, wander: 0.35 },
+      desktop: { gain: 0.9, light: 2.5, decay: 2, facade: 2, ambient: 0.6, veins: 2.5, eye: 14, camTilt: -13, scan: 2, plants: 2.5, veg: 1, wander: 0.35 },
+      phone: { gain: 0.85, light: 2.5, decay: 2, facade: 1.4, ambient: 0.6, veins: 1.8, eye: 10, camTilt: -12, scan: 2, plants: 2, veg: 1, wander: 0.35 },
     },
     credit: 'GUGiK, dane pomiarowe LIDAR 2021 (arkusze 7.125.12.07, 7.125.12.08)',
+  },
+  brodno: {
+    id: 'brodno', name: 'Bródno, Warszawa', label: 'Bloki z wielkiej płyty na Bródnie jako chmura punktów ze skanu GUGiK',
+    // large-panel slabs: cold grey concrete, panel joints, ribbon-like rows of identical windows, low storeys
+    wall: [0.36, 0.38, 0.42], roofC: [0.13, 0.13, 0.14], groundC: [0.13, 0.13, 0.14], vegC: [0.04, 0.09, 0.04], rgbMix: 0.15,
+    storey: 2.8, pitch: 3.6, winW: 1.5, winH: 1.4, sill: 0.9, plinth: 0.6, arch: 0, joints: [3.6, 2.8],
+    path: [[-60, -40], [60, -40], [60, 40], [-60, 40]], square: [0, 0], routeC: [0, 0], routeR: 175,
+    ground: { road: 'asphalt', walk: 'slabs', sett: [0.17, 0.16, 0.15], asphalt: [0.1, 0.1, 0.11], slab: [0.16, 0.16, 0.16], kerb: [0.27, 0.27, 0.27] },
+    eye: 3.2, ahead: 40, lean: 0.15, tallEye: 6,
+    defaults: {
+      desktop: { gain: 0.85, light: 2.5, decay: 2, facade: 2, ambient: 0.6, veins: 2.5, eye: 14, camTilt: -13, scan: 2, plants: 2.5, veg: 1 },
+      phone: { gain: 0.85, light: 2.5, decay: 2, facade: 1.4, ambient: 0.6, veins: 1.8, eye: 10, camTilt: -12, scan: 2, plants: 2, veg: 1 },
+    },
+    credit: 'GUGiK, dane pomiarowe LIDAR 2022 (arkusze 7.175.21.22.3, 7.174.21.02.1)',
+  },
+  lodz: {
+    id: 'lodz', name: 'Księży Młyn, Łódź', label: 'Księży Młyn w Łodzi jako chmura punktów ze skanu GUGiK',
+    // workers' brick familoki and the Scheibler mill: warm brick, segmental-arched windows, brick paving and setts
+    wall: [0.36, 0.15, 0.09], roofC: [0.16, 0.1, 0.08], groundC: [0.13, 0.11, 0.1], vegC: [0.04, 0.09, 0.04], rgbMix: 0.35,
+    storey: 3.6, pitch: 2.6, winW: 1.1, winH: 1.8, sill: 0.95, plinth: 0.7, arch: 0.22, courses: 0.3,
+    path: [[-60, -40], [60, -40], [60, 40], [-60, 40]], square: [0, 0], routeC: [0, 0], routeR: 180,
+    ground: { road: 'setts', walk: 'bricks', sett: [0.2, 0.17, 0.15], asphalt: [0.11, 0.11, 0.12], slab: [0.17, 0.16, 0.15], kerb: [0.3, 0.28, 0.25] },
+    eye: 3.2, ahead: 30, lean: 0.12, tallEye: 6,
+    defaults: {
+      desktop: { gain: 0.65, light: 2.5, decay: 2, facade: 2, ambient: 0.6, veins: 2.5, eye: 14, camTilt: -13, scan: 2, plants: 2.5, veg: 1 },
+      phone: { gain: 0.7, light: 2.5, decay: 2, facade: 1.4, ambient: 0.6, veins: 1.8, eye: 10, camTilt: -12, scan: 2, plants: 2, veg: 1 },
+    },
+    credit: 'GUGiK, dane pomiarowe LIDAR 2024 (arkusz 6.163.33.20.1)',
   },
 }

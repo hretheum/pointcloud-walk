@@ -17,6 +17,10 @@ export const PAGES = [
     blurb: 'Familoki Nikiszowca jako chmura punktów z lotniczego skanu GUGiK: prawdziwe dachy, podwórza, ulice i drzewa, nocą, po latach bez ludzi. Ciepła ceglana czerwień, łukowe okna, grzybnia na bruku i ścianach, kilka tlących się okien, mutanci w ciemnych oknach.' },
   { id: 'nowa-huta', path: 'nowa-huta', name: 'Nowa Huta: Plac Centralny i Aleja Róż', where: 'Kraków, socrealistyczne centrum dzielnicy (lata 50.)',
     blurb: 'Monumentalne, symetryczne bloki Placu Centralnego i Alei Róż z lotniczego skanu GUGiK: wysokie, boniowane partery, regularne okna, ciężkie gzymsy, szerokie aleje. Nocą, opuszczone: grzybnia na płytach chodników, tlące się okna, mutanci, kamera jeździ losowo po prawdziwych ulicach.' },
+  { id: 'brodno', path: 'brodno', name: 'Bródno: wielka płyta', where: 'Warszawa, osiedle z wielkiej płyty (lata 70.)',
+    blurb: 'Długie, wysokie bloki z wielkiej płyty z lotniczego skanu GUGiK: fugi płyt, rzędy jednakowych okien, szerokie przestrzenie między blokami, parkingi i skwery. Nocą, opuszczone, zarastające; kamera jeździ losowo między blokami.' },
+  { id: 'lodz', path: 'lodz', name: 'Łódź: Księży Młyn', where: 'Łódź, robotnicze familoki i przędzalnia Scheiblera (XIX w.)',
+    blurb: 'Ceglane familoki Księżego Młyna i bryły fabryki Scheiblera z lotniczego skanu GUGiK 2024: ciepła cegła, łukowe okna, kostka i ceglane chodniki. Nocą, po latach bez ludzi: grzybnia, tlące się okna, mutanci, losowe przejazdy ulicami.' },
 ]
 
 const EXTRA_CSS = `
