@@ -71,17 +71,20 @@ export function snap(raw: string | null, k: Knob): number {
   return Math.round((k.min + Math.round((c - k.min) / k.step) * k.step) * 1000) / 1000
 }
 
-export function parseForm(form: FormId, q: URLSearchParams): Record<string, number> {
+export function parseKnobs(knobs: Knob[], q: URLSearchParams): Record<string, number> {
   const p: Record<string, number> = {}
-  for (const k of FORM_KNOBS[form]) p[k.key] = snap(q.get(k.key), k)
+  for (const k of knobs) p[k.key] = snap(q.get(k.key), k)
   return p
 }
 
-export function formQuery(form: FormId, p: Record<string, number>, base: URLSearchParams): string {
+export function knobsQuery(knobs: Knob[], p: Record<string, number>, base: URLSearchParams): string {
   const out = new URLSearchParams(base)
-  for (const k of FORM_KNOBS[form]) {
+  for (const k of knobs) {
     if (p[k.key] !== k.def) out.set(k.key, String(p[k.key]))
     else out.delete(k.key)
   }
   return out.toString()
 }
+
+export const parseForm = (form: FormId, q: URLSearchParams) => parseKnobs(FORM_KNOBS[form], q)
+export const formQuery = (form: FormId, p: Record<string, number>, base: URLSearchParams) => knobsQuery(FORM_KNOBS[form], p, base)

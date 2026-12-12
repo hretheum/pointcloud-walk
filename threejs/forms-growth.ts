@@ -3,56 +3,14 @@
 // one), and every tip blooms into a dot. A beat of hold, then everything draws back into the lamp, leaves rising as
 // spores, and the loop starts again. The camera pushes in while it grows and drifts back while it recedes.
 import { DoubleSide, Mesh, ShaderMaterial, BufferGeometry, Float32BufferAttribute, AdditiveBlending, MeshBasicMaterial, Points, InstancedBufferGeometry, InstancedBufferAttribute, Matrix4, PlaneGeometry } from 'three'
-import { mountForm, placeMeshes, lampFlicker, lampUniforms, GLSL_LIGHT, type Props } from './forms-common'
+import { mountForm, placeMeshes, lampFlicker, lampUniforms, GLSL_LIGHT, type Props, type Stage } from './forms-common'
 import { addFlora } from './forms-flora'
+import { colonize, storyAt } from './growth-kit'
 import { makeRand, TAU, smoothstep, vnoise, type Place, type Blob } from './forms-place'
 
 type V3 = [number, number, number]
 const norm3 = (v: V3): V3 => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l] }
 interface Node { p: V3; parent: number; d: number; kids: number; blob?: Blob; under?: boolean; sp?: string }
-
-/** space colonization: nodes grow towards attractors until every attractor is reached or nothing grows */
-function colonize(nodes: Node[], start: number, attractors: V3[], o: { infl: number; kill: number; step: number; flat?: (p: V3) => V3; iters: number; wobble?: number; rand?: () => number }) {
-  const A = attractors.map((p) => ({ p, best: -1, bd: Infinity, alive: true }))
-  const check = (from: number) => {
-    for (const a of A) {
-      if (!a.alive) continue
-      for (let i = from; i < nodes.length; i++) {
-        const q = nodes[i].p, d = Math.hypot(a.p[0] - q[0], a.p[1] - q[1], a.p[2] - q[2])
-        if (d < o.kill) { a.alive = false; break }
-        if (d < a.bd) { a.bd = d; a.best = i }
-      }
-    }
-  }
-  check(start)
-  const seen = new Set<string>()
-  for (let it = 0; it < o.iters; it++) {
-    const pull = new Map<number, V3>()
-    for (const a of A) {
-      if (!a.alive || a.bd > o.infl) continue
-      const q = nodes[a.best].p, l = a.bd || 1
-      const v = pull.get(a.best) ?? [0, 0, 0]
-      v[0] += (a.p[0] - q[0]) / l; v[1] += (a.p[1] - q[1]) / l; v[2] += (a.p[2] - q[2]) / l
-      pull.set(a.best, v)
-    }
-    if (!pull.size) break
-    const from = nodes.length
-    for (const [i, v] of pull) {
-      let l = Math.hypot(...v)
-      if (l < 1e-4) continue
-      if (o.wobble && o.rand) { const j = o.wobble * l; v[0] += (o.rand() - 0.5) * j; v[1] += (o.rand() - 0.5) * j; v[2] += (o.rand() - 0.5) * j; l = Math.hypot(...v) }
-      const q = nodes[i].p
-      let p: V3 = [q[0] + (v[0] / l) * o.step, q[1] + (v[1] / l) * o.step, q[2] + (v[2] / l) * o.step]
-      if (o.flat) p = o.flat(p)
-      // a stalled tip (pulled two ways) keeps spawning the same point; grow it only once
-      const key = Math.round(p[0] / (o.step * 0.5)) + ',' + Math.round(p[1] / (o.step * 0.5)) + ',' + Math.round(p[2] / (o.step * 0.5))
-      if (seen.has(key)) continue
-      seen.add(key)
-      nodes.push({ p, parent: i, d: nodes[i].d + o.step, kids: 0 })
-    }
-    check(from)
-  }
-}
 
 function buildNetwork(place: Place, P: Props) {
   const rand = makeRand(P.seed)
@@ -587,7 +545,7 @@ vec3 palette(float y, float kind) {
 
 const STRAND_VERT = /* glsl */ `
 ${GLSL_LIGHT}
-uniform float uLamp; uniform float uMoon; uniform float uAmb; uniform float uShadow; uniform float uGrowL; uniform vec3 uMoonDir;
+uniform float uLamp; uniform float uMoon; uniform float uAmb; uniform float uShadow; uniform float uGrowL; uniform vec3 uMoonDir; uniform vec4 uXL;
 // Kajiya-Kay shading for thin strands: diffuse from the sine between the strand and the light, a specular band from the
 // half vector; the lamp falls off inverse-square with a soft knee, the moon is a cool rim from above and behind
 vec3 strandLight(vec3 p, vec3 T, vec2 vis, float emit) {
@@ -605,6 +563,10 @@ vec3 strandLight(vec3 p, vec3 T, vec2 vis, float emit) {
   float TM = dot(T, m), diffM = sqrt(max(0.0, 1.0 - TM * TM));
   float THm = dot(T, normalize(m + V)), specM = pow(sqrt(max(0.0, 1.0 - THm * THm)), 24.0);
   acc += vec3(0.55, 0.68, 1.0) * uMoon * (0.25 * diffM + 0.9 * specM) * mix(1.0, vis.y, uShadow);
+  // an extra warm light (off by default; the fern flower of growth-a01 turns it on)
+  vec3 lx = uXL.xyz - p; float dx2 = dot(lx, lx); lx *= inversesqrt(max(dx2, 1e-4));
+  float TX = dot(T, lx);
+  acc += vec3(1.0, 0.82, 0.42) * uXL.w * 3.2 / (1.0 + dx2 * 0.4) * (0.3 + 0.7 * sqrt(max(0.0, 1.0 - TX * TX)));
   return acc;
 }
 varying vec3 vLight;
@@ -676,7 +638,7 @@ void main() {
 const SPORE_VERT = /* glsl */ `
 attribute float g; attribute float rnd; attribute float sway; attribute float drift;
 uniform float uFront; uniform float uRetract; uniform float uPx; uniform float uBloom; uniform float uPhase; uniform float uWind;
-uniform vec3 uLampA; uniform vec3 uLampB; uniform float uLamp; uniform float uGrowL; uniform float uFlick; uniform float uAmb; varying float vLit;
+uniform vec3 uLampA; uniform vec3 uLampB; uniform float uLamp; uniform float uGrowL; uniform float uFlick; uniform float uAmb; uniform vec4 uXL; varying float vLit;
 varying float vA; varying float vD; varying float vY; varying float vWarm; varying float vPlant;
 void main() {
   float bloom = smoothstep(g, g + 0.02, uFront);
@@ -689,7 +651,7 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vD = -mv.z; vY = position.y; vWarm = rnd < 0.0 ? 1.0 : 0.0; vPlant = sway > 0.0 ? 1.0 : 0.0;
   vA = dfade * bloom * (1.0 - lift) * (rnd < 0.0 ? 0.7 + 0.3 * sin(uPhase * 6.2832 * 3.0 - rnd * 50.0) : 1.0);
-  { vec3 la = uLampA - p, lb = uLampB - p; vLit = uAmb + 0.25 + uLamp * uGrowL * uFlick * (3.2 / (1.0 + dot(la, la) * 0.55) + 3.2 / (1.0 + dot(lb, lb) * 0.55)); }
+  { vec3 la = uLampA - p, lb = uLampB - p; vec3 lx = uXL.xyz - p; vLit = uAmb + 0.25 + uLamp * uGrowL * uFlick * (3.2 / (1.0 + dot(la, la) * 0.55) + 3.2 / (1.0 + dot(lb, lb) * 0.55)) + uXL.w * 3.2 / (1.0 + dot(lx, lx) * 0.4); }
   gl_PointSize = vA <= 0.001 || uBloom <= 0.0 ? 0.0 : uBloom * clamp((0.01 + rnd * 0.015) * 650.0 * uPx / vD, 1.2 * uPx, 4.0 * uPx);
   gl_Position = projectionMatrix * mv;
 }`
@@ -708,12 +670,13 @@ void main() {
 }`
 const GROUND_FRAG = /* glsl */ `
 ${GLSL_LIGHT}
-uniform float uGlow;
+uniform float uGlow; uniform vec4 uXL;
 varying vec3 vL; varying float vD; varying float vPath;
 float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
   // the ground is no longer a shaded surface: a fine stipple of grains lit by the lamp, gravel on the path
-  float lit = lampLight(vL);
+  vec3 lx = uXL.xyz - vL;
+  float lit = lampLight(vL) + uXL.w * 2.2 / (1.0 + dot(lx, lx) * 0.4);
   vec2 cell = floor(vL.xz * 34.0), f = fract(vL.xz * 34.0) - 0.5;
   vec2 jit = vec2(h21(cell), h21(cell + 7.1)) - 0.5;
   float dd = length(f - jit * 0.6) / max(fwidth(vL.x * 34.0) + fwidth(vL.z * 34.0), 1e-3);
@@ -727,22 +690,20 @@ attribute float pathD;
 varying vec3 vL; varying float vD; varying float vPath;
 void main() { vL = position; vPath = pathD; vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }`
 
-/** the cycle: grow, hold, recede, a breath of dark; the clock is offset so strands are already on screen at frame 0 */
-export function storyAt(phase: number) {
-  const clock = (phase + 0.13) % 1
-  const front = Math.pow(Math.min(1, clock / 0.6), 1.2) * 1.03
-  const recede = smoothstep(0.71, 0.9, clock)
-  const retract = 1.03 - recede * 1.06
-  const cam = clock < 0.72 ? smoothstep(0, 0.72, clock) : 1 - smoothstep(0.72, 1, clock)
-  return { clock, front: clock > 0.93 ? 0 : front, retract, cam }
+export { storyAt }
+
+/** a direction built on the full growth scene adds its own objects and per-frame changes here (growth-a01 and others) */
+export interface GrowthExt {
+  (ctx: { st: Stage; place: Place; P: Props; common: Record<string, { value: any }> }): (phase: number, p: Props, s: ReturnType<typeof storyAt>) => void
 }
 
-export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, opts: { capture?: boolean } = {}) {
+export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, opts: { capture?: boolean; extend?: GrowthExt } = {}) {
   return mountForm(canvas, getProps, opts, (st) => {
     const place = st.place
     const m = placeMeshes(place)
     const lu = lampUniforms(place)
-    const ground = new ShaderMaterial({ vertexShader: GROUND_VERT, fragmentShader: GROUND_FRAG, uniforms: { ...lu, uGlow: { value: 0 } } })
+    const xl = { value: [0, -50, 0, 0] }
+    const ground = new ShaderMaterial({ vertexShader: GROUND_VERT, fragmentShader: GROUND_FRAG, uniforms: { ...lu, uGlow: { value: 0 }, uXL: xl } })
     st.scene.add(new Mesh(m.ground, ground))
     const glass = new MeshBasicMaterial({ color: 0xffc87a })
     const t0 = performance.now()
@@ -755,7 +716,7 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
     const common = {
       ...lu, uFront: { value: 0 }, uRetract: { value: 1 }, uPx: { value: 1 }, uRes: { value: [540, 960] }, uThick: { value: 1 },
       uGlowK: { value: 1 }, uBloom: { value: 1 }, uFocus: { value: 7 }, uDof: { value: 1 }, uPhase: { value: 0 }, uWind: { value: 1 }, uPlantHue: { value: 110 },
-      uLamp: { value: 1 }, uMoon: { value: 0.6 }, uAmb: { value: 0.12 }, uShadow: { value: 0.8 }, uGrowL: { value: 1 }, uMoonDir: { value: [-0.35, 0.85, 0.4] },
+      uLamp: { value: 1 }, uMoon: { value: 0.6 }, uAmb: { value: 0.12 }, uShadow: { value: 0.8 }, uGrowL: { value: 1 }, uMoonDir: { value: [-0.35, 0.85, 0.4] }, uXL: xl,
     }
     const sm = new ShaderMaterial({ side: DoubleSide, vertexShader: STRAND_VERT, fragmentShader: STRAND_FRAG, transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending, uniforms: common })
     const spm = new ShaderMaterial({ vertexShader: SPORE_VERT, fragmentShader: SPORE_FRAG, transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending, uniforms: common })
@@ -790,6 +751,7 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
     })
     const hz = new Mesh(new PlaneGeometry(2, 2), haze); hz.renderOrder = 10
     for (const o of [new Points(halo, haloMat), new Mesh(geo.geo, sm), new Points(geo.spores, spm), hz]) { o.frustumCulled = false; st.scene.add(o) }
+    const ext = opts.extend?.({ st, place, P, common })
     return (phase, p) => {
       const s = storyAt(phase)
       const flare = 1 + 0.9 * Math.exp(-Math.pow((s.clock - 0.02) / 0.04, 2)) + 0.9 * Math.exp(-Math.pow((s.clock - 0.9) / 0.03, 2))
@@ -824,6 +786,7 @@ export function mountGrowth(canvas: HTMLCanvasElement, getProps: () => Props, op
       st.camera.updateMatrixWorld()
       haze.uniforms.uInvProj.value.copy(st.camera.projectionMatrixInverse)
       haze.uniforms.uCamWorld.value.copy(st.camera.matrixWorld)
+      ext?.(phase, p, s)
     }
   })
 }
