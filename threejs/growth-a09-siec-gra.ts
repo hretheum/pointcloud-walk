@@ -8,6 +8,8 @@ import type { Knob } from './forms-params'
 import type { Props } from './forms-common'
 import { mountKit, Sketch, colonize, cords, hyphae, smoothTree, treeStats, strandMesh, dotPoints, storyAt, setLight, makeRand, TAU, type Node, type V3, type RGB } from './growth-kit'
 
+const page: { synth: Synth | null; on: boolean } = { synth: null, on: false }
+
 export const knobs: Knob[] = [
   { key: 'loop', label: 'Cykl (s)', def: 16, min: 8, max: 40, step: 0.5 },
   { key: 'light', label: 'Jasność', def: 1, min: 0.3, max: 2.5, step: 0.05 },
@@ -114,14 +116,15 @@ export function mountA09(canvas: HTMLCanvasElement, getProps: () => Props, opts:
     setLight(U, 0, [0, 0.4, 2], [0.6, 0.5, 0.4], 0.2)
     for (const o of [strandMesh(staff, U, { lit: 0 }), strandMesh(sk, U, { lit: 0.3 }), dotPoints(sk, U, { size: 1.8 }), pings]) st.scene.add(o)
     // sound: off until the viewer switches it on (browsers require a gesture anyway)
-    let synth: Synth | null = null, on = false
+    // one synth per page and its state outlive remounts, so a rebuild never leaves an old one playing
+    let synth: Synth | null = page.synth, on = page.on
     if (!opts.capture) {
       document.querySelector('.ctl')?.remove()
       const bar = document.createElement('div'); bar.className = 'ctl'
-      const b = document.createElement('button'); b.type = 'button'; b.textContent = '♪ Włącz dźwięk'; b.setAttribute('aria-pressed', 'false')
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = on ? '♪ Wycisz' : '♪ Włącz dźwięk'; b.setAttribute('aria-pressed', String(on))
       b.addEventListener('click', () => {
-        if (!synth) synth = new Synth()
-        on = !on
+        if (!synth) synth = page.synth = new Synth()
+        on = !on; page.on = on
         if (on) void synth.ctx.resume(); else void synth.ctx.suspend()
         b.textContent = on ? '♪ Wycisz' : '♪ Włącz dźwięk'; b.setAttribute('aria-pressed', String(on))
       })
@@ -133,6 +136,8 @@ export function mountA09(canvas: HTMLCanvasElement, getProps: () => Props, opts:
       U.uFront.value = s.front; U.uRetract.value = s.retract
       U.uLight.value = p.light; U.uThick.value = p.thick; U.uGlowK.value = p.glow
       ping.uniforms.uNotes.value = p.notes
+      // volume zero is silence: the output gain at exactly 0 and the audio context suspended
+      if (synth) { synth.out.gain.value = on ? p.volume * 0.6 : 0; if ((p.volume <= 0 || !on) && synth.ctx.state === 'running') void synth.ctx.suspend(); else if (p.volume > 0 && on && synth.ctx.state === 'suspended') void synth.ctx.resume() }
       // play the notes the front crossed since the last frame (at most a few per frame, the rest stay silent)
       if (s.front < prev - 0.2) ei = 0
       if (s.front > prev) {

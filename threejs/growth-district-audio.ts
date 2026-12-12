@@ -7,6 +7,11 @@ export class DistrictAudio {
   ctx: AudioContext
   master: GainNode
   wind: GainNode
+  out: GainNode
+  analyser: AnalyserNode
+  /** true while the master volume is above zero and the toggle is on */
+  live = true
+  private lastMaster = 1; private pending = false
   windBus: GainNode
   creakBus: GainNode
   windF: BiquadFilterNode
@@ -15,8 +20,10 @@ export class DistrictAudio {
     const C = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
     this.ctx = new C()
     const comp = this.ctx.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 3
+    // the only path to the speakers: everything -> group gains -> master -> compressor -> out (analysed) -> destination
     this.master = this.ctx.createGain(); this.master.gain.value = 0.8
-    this.master.connect(comp); comp.connect(this.ctx.destination)
+    this.out = this.ctx.createGain(); this.analyser = this.ctx.createAnalyser(); this.analyser.fftSize = 2048
+    this.master.connect(comp); comp.connect(this.out); this.out.connect(this.analyser); this.out.connect(this.ctx.destination)
     this.windBus = this.ctx.createGain(); this.windBus.connect(this.master)
     this.creakBus = this.ctx.createGain(); this.creakBus.connect(this.master)
     // wind: two seconds of looped noise, band-limited, slowly opened and closed by the gusts
@@ -59,10 +66,18 @@ export class DistrictAudio {
   /** separate volumes: everything, the wind bed, the wheel creaks, the night sounds */
   mix(master: number, wind: number, creak: number, ambient: number) {
     const t = this.ctx.currentTime
-    this.master.gain.setTargetAtTime(master, t, 0.1); this.windBus.gain.setTargetAtTime(wind, t, 0.1); this.creakBus.gain.setTargetAtTime(creak, t, 0.1)
-    this.ensureNight(); (this.ambient as GainNode).gain.setTargetAtTime(ambient, t, 0.1)
+    // a zero is set exactly (an exponential approach never reaches it); master zero also stops the output stage
+    const set = (g: GainNode, v: number) => { if (v <= 0) { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(0, t) } else g.gain.setTargetAtTime(v, t, 0.1) }
+    this.ensureNight()
+    set(this.master, master); set(this.windBus, wind); set(this.creakBus, creak); set(this.ambient as GainNode, ambient)
+    set(this.out, master > 0 ? 1 : 0)
+    this.lastMaster = master
+    // suspend a moment later, once the zeros have reached the output (then nothing is processed at all)
+    if (master <= 0 && this.ctx.state === 'running' && !this.pending) { this.pending = true; setTimeout(() => { this.pending = false; if (this.lastMaster <= 0 && this.ctx.state === 'running') void this.ctx.suspend() }, 250) }
+    else if (master > 0 && this.live && this.ctx.state === 'suspended') void this.ctx.resume()
   }
   update(w: number, s: number, amp: number, gust: number, dt: number) {
+    if (this.ctx.state !== 'running') return
     const t = this.ctx.currentTime
     this.wind.gain.setTargetAtTime((0.02 + 0.06 * gust) * (0.4 + amp), t, 0.4)
     this.windF.frequency.setTargetAtTime(260 + 420 * gust, t, 0.5)
@@ -157,6 +172,7 @@ export class DistrictAudio {
   breath(p: V3, t: number) { const out = this.place(p, 0.5), n = 2 + Math.floor(Math.random() * 2); for (let k = 0; k < n; k++) { const t0 = t + k * (4 + Math.random()), e = this.env(this.bp(200 + Math.random() * 80, 2.5, out), t0, 1.6, 0.06, 0.4, 2.0); this.noise(t0, 4.2, e); const s = this.env(out, t0, 1.6, 0.012, 0.4, 2.0); this.osc('sine', 52 + Math.random() * 8, t0, 4.2, s) } }
   /** per frame: listener at the camera, then each kind of sound fires at its own sparse random rate */
   night(dt: number, cam: V3, fwd: V3) {
+    if (this.ctx.state !== 'running') return
     this.ensureNight()
     const ctx = this.ctx, L = ctx.listener, t = ctx.currentTime
     if (L.positionX) { L.positionX.value = cam[0]; L.positionY.value = cam[1]; L.positionZ.value = cam[2]; L.forwardX.value = fwd[0]; L.forwardY.value = fwd[1]; L.forwardZ.value = fwd[2]; L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0 }
@@ -184,5 +200,10 @@ export class DistrictAudio {
     })
   }
 }
+/** output loudness now (RMS of the final stage), for checks */
+export function rms(a: DistrictAudio) { const d = new Float32Array(a.analyser.fftSize); a.analyser.getFloatTimeDomainData(d); let s = 0; for (const v of d) s += v * v; return Math.sqrt(s / d.length) }
+/** one audio engine per page: a remount (a knob that rebuilds the scene) must not leave an old one playing */
+let shared: DistrictAudio | null = null
+export function districtAudio() { if (!shared) shared = new DistrictAudio(); return shared }
 type V3s = [number, number, number][]
 type V3 = [number, number, number]

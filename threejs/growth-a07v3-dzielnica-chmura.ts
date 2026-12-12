@@ -15,11 +15,13 @@ import type { Props } from './forms-common'
 import { mountKit, Sketch, colonize, cords, hyphae, smoothTree, meander, smoothstep, strandMesh, fillMesh, dotPoints, halo, backdrop, storyAt, setLight, drawMask, maskAt, makeRand, vnoise, TAU, type Node, type V3, type RGB, type KitU } from './growth-kit'
 import { Cloud, cloudObjects, mutants, type CloudU, type WheelU, type WinRef } from './growth-district'
 import { car } from './growth-district-car'
-import { DistrictAudio } from './growth-district-audio'
+import { districtAudio, rms, type DistrictAudio } from './growth-district-audio'
 import { Flora } from './growth-district-flora'
 
 // old addresses: ?camSpeed=x becomes ?camLaps=round(x), before the knobs are read
-if (typeof location !== 'undefined') { const q = new URLSearchParams(location.search), cs = q.get('camSpeed'); if (cs !== null) { q.delete('camSpeed'); if (!q.has('camLaps')) q.set('camLaps', String(Math.max(0, Math.min(3, Math.round(Number(cs) || 0))))) } if (cs !== null) history.replaceState(null, '', '?' + q.toString()) }
+if (typeof location !== 'undefined') { const q = new URLSearchParams(location.search), cs = q.get('camSpeed'); if (cs !== null) { q.delete('camSpeed'); if (!q.has('camLaps')) q.set('camLaps', String(Math.max(0, Math.min(3, Math.round(Number(cs) || 0))))) } let old = false; for (const k of ['volume', 'windVol', 'master']) if (q.has(k)) { q.delete(k); old = true } if (cs !== null || old) history.replaceState(null, '', '?' + q.toString()) }
+
+const soundState = { on: false }
 
 export const knobs: Knob[] = [
   { key: 'loop', label: 'Długość pętli (s)', def: 49, min: 20, max: 160, step: 1 },
@@ -43,10 +45,8 @@ export const knobs: Knob[] = [
   { key: 'thick', label: 'Grubość nici', def: 0.4, min: 0.4, max: 3, step: 0.05 },
   { key: 'mutants', label: 'Mutanci w oknach', def: 12, min: 0, max: 24, step: 1, rebuild: true },
   { key: 'eyes', label: 'Żar oczu', def: 3, min: 0, max: 3, step: 0.05 },
-  { key: 'volume', label: 'Głośność: wszystko', def: 0.3, min: 0, max: 1, step: 0.05 },
-  { key: 'windVol', label: 'Głośność: szum wiatru', def: 1, min: 0, max: 2, step: 0.05 },
-  { key: 'creakVol', label: 'Głośność: skrzypienie młyna', def: 1, min: 0, max: 2, step: 0.05 },
-  { key: 'ambient', label: 'Głośność: nocne odgłosy strefy', def: 0.85, min: 0, max: 1.5, step: 0.05 },
+  { key: 'creakVol', label: 'Głośność: skrzypienie młyna', def: 0.3, min: 0, max: 2, step: 0.05 },
+  { key: 'ambient', label: 'Głośność: tło (wiatr, zwierzęta, mutacje)', def: 0.3, min: 0, max: 1.5, step: 0.05 },
   { key: 'detail', label: 'Gęstość chmury punktów (telefon: automatycznie 40 %)', def: 2.5, min: 0.2, max: 2.5, step: 0.05, rebuild: true },
 ]
 /** panel sections (collapsible, the first open) */
@@ -56,7 +56,7 @@ export const groups: Record<string, string> = {
   decay: 'Budynki i rozpad', wind: 'Budynki i rozpad', seed: 'Budynki i rozpad',
   plants: 'Roślinność i grzybnia', veins: 'Roślinność i grzybnia', thick: 'Roślinność i grzybnia',
   mutants: 'Mutanci', eyes: 'Mutanci',
-  volume: 'Dźwięk', windVol: 'Dźwięk', creakVol: 'Dźwięk', ambient: 'Dźwięk',
+  creakVol: 'Dźwięk', ambient: 'Dźwięk',
   detail: 'Jakość',
 }
 
@@ -608,19 +608,24 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     // the wind: a slow irregular sway of the rim (periodic in the loop), the cabins swinging behind it
     const theta = (ph: number, w: number) => 0.06 * w * (0.55 * Math.sin(TAU * ph * 2 + 0.3) + 0.3 * Math.sin(TAU * ph * 5 + 1.1) + 0.15 * Math.sin(TAU * ph * 9 + 2.0))
     const gust = (ph: number) => 0.5 + 0.5 * (0.6 * Math.sin(TAU * ph * 3 + 0.7) + 0.4 * Math.sin(TAU * ph * 7 + 2.1))
-    let audio: DistrictAudio | null = null, soundOn = false, lastPh = -1
+    // the audio engine and its on/off state outlive remounts (module-level), so changing a knob never orphans a sound
+    let audio: DistrictAudio | null = soundState.on ? districtAudio() : null, soundOn = soundState.on, lastPh = -1
     if (!opts.capture) {
       document.querySelector('.ctl')?.remove()
       const bar = document.createElement('div'); bar.className = 'ctl'
       const b = document.createElement('button'); b.type = 'button'; b.textContent = '♪ Włącz dźwięk'; b.setAttribute('aria-pressed', 'false')
       b.addEventListener('click', () => {
-        if (!audio) { audio = new DistrictAudio(); audio.setAnchors(anchors) }
-        soundOn = !soundOn
-        if (soundOn) void audio.ctx.resume(); else void audio.ctx.suspend()
+        if (!audio) audio = districtAudio()
+        audio.setAnchors(anchors)
+        soundOn = !soundOn; soundState.on = soundOn; audio.live = soundOn
+        // off: the output stage to exactly 0 at once, then the context suspended (nothing processed at all)
+        if (soundOn) void audio.ctx.resume(); else { const au = audio; au.out.gain.cancelScheduledValues(au.ctx.currentTime); au.out.gain.setValueAtTime(0, au.ctx.currentTime); setTimeout(() => { if (!soundState.on) void au.ctx.suspend() }, 250) }
         b.textContent = soundOn ? '♪ Wycisz' : '♪ Włącz dźwięk'; b.setAttribute('aria-pressed', String(soundOn))
       })
+      b.textContent = soundOn ? '♪ Wycisz' : '♪ Włącz dźwięk'; b.setAttribute('aria-pressed', String(soundOn))
       bar.append(b); document.body.append(bar)
     }
+    ;(window as unknown as { __audio: unknown }).__audio = { rms: () => (audio ? rms(audio) : 0), state: () => audio?.ctx.state ?? 'none' }
     // where the night sounds come from (world positions)
     const anchors: Record<string, V3[]> = {
       wolves: Array.from({ length: 6 }, (_, i) => [Math.cos(i * 1.05 + 0.3) * 240, 4, Math.sin(i * 1.05 + 0.3) * 240] as V3),
@@ -630,6 +635,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       metal: [...lampPos, [WC[0], 4, WC[2]] as V3, [14, 3, -10] as V3], birds: owlSpots.length ? owlSpots : [[0, 8, 0]],
       buildings: blocks.filter((b) => b.near).map((b) => [b.C[0], 6 + rand() * 10, b.C[2]] as V3),
     }
+    if (audio) audio.setAnchors(anchors)
     const carCam = Number(new URLSearchParams(location.search).get('carcam') ?? -1), signCam = Number(new URLSearchParams(location.search).get('signcam') ?? -1)
     const lampH = halo(lampEmber, [1, 0.5, 0.2], 60, U, true)
     objs.push(
@@ -656,7 +662,8 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
         const dt = dtN
         const w = (theta(phase + dph, p.wind) - th) / (dph * loopS)
         const sw = WU.uSw.value * (3 * Math.cos(phase * TAU * 3) + 0.45 * 7 * Math.cos(phase * TAU * 7)) * TAU / loopS
-        audio.mix(p.volume, p.windVol, p.creakVol, p.ambient)
+        // the button is the master switch; two volumes: the background (wind bed and night sounds) and the wheel's creak
+        audio.mix(p.ambient > 0 || p.creakVol > 0 ? 1 : 0, p.ambient, p.creakVol, p.ambient)
         if (dt < 0.5) audio.update(w, sw, Math.min(1, p.wind / 1.5), gust(phase), dt)
       }
       lastPh = phase
