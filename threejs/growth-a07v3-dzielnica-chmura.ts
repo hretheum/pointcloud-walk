@@ -641,6 +641,10 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     const winSpots: Spot[] = frontW.filter((w) => !lit.includes(w) && w.vc > 2 && w.face.near).map((w) => ({ c: w.at(w.uc, w.vc, 0), u: w.face.u, n: w.face.n, hw: w.w / 2, hh: w.h / 2, kind: 0 as const }))
     const M = districtMutants([...winSpots, ...balcSpots.filter(() => rand() < 0.5)], rand, U.uPx, { maxWin: PR.maxWin, eyeK: PR.eyeK })
     let streetSp: Spot[] = []
+    // capture only: ?mutcount=N&mutseed=S fixes a countable reveal schedule (static camera, camLaps=0) for a looped clip
+    const mutCount = Number(new URLSearchParams(location.search).get('mutcount') ?? 0), mutSeed = Number(new URLSearchParams(location.search).get('mutseed') ?? 1)
+    const planSpots: Spot[] = [...frontW.filter((w) => !lit.includes(w) && w.vc > 2).map((w) => ({ c: w.at(w.uc, w.vc, 0), u: w.face.u, n: w.face.n, hw: w.w / 2, hh: w.h / 2, kind: 0 as const })), ...balcSpots]
+    let mutPlan: ReturnType<typeof M.plan> | null = null, mutFrames = 0
     ;(window as unknown as { __mutants: unknown }).__mutants = M.state
     // ---- assemble
     U.uAmb.value = 0.1
@@ -743,7 +747,9 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       streetSp = []
       for (let k = 0; k < 12; k++) { const ah = a + 0.7 + k * 0.08, R2 = k % 2 ? RING - 1.5 : RING + 2.5, c: V3 = [Math.cos(ah) * R2, 0, Math.sin(ah) * R2], nx = pos[0] - c[0], nz = pos[2] - c[2], nl = Math.hypot(nx, nz) || 1; streetSp.push({ c, u: [-nz / nl, 0, nx / nl], n: [nx / nl, 0, nz / nl], hw: 1, hh: 1, kind: 2 }) }
       cam.updateMatrixWorld()
-      M.update(Math.min(0.5, dtN), cam, p.mutants, p.eyes, () => streetSp)
+      if (mutCount > 0) { if (!mutPlan && ++mutFrames > 1) { // the second frame: the knob fov reaches the camera one frame late
+         mutPlan = M.plan(planSpots, cam, mutCount, mutSeed, loopS); (window as unknown as { __mutPlan: unknown }).__mutPlan = mutPlan.map(({ spot, ...o }) => ({ ...o, kind: spot.kind })) } M.planned(phase, loopS, cam, p.eyes, mutPlan ?? []) }
+      else M.update(Math.min(0.5, dtN), cam, p.mutants, p.eyes, () => streetSp)
       if (audio && soundOn) audio.night(Math.min(0.5, dtN), pos, [dx / hz * Math.cos(pitch), Math.sin(pitch), dz / hz * Math.cos(pitch)])
       // the scan: a ring sweeping out from the walker four times a loop; streaks trail along the walk
       const ex = p.bright > 0 ? p.bright : PR.bright

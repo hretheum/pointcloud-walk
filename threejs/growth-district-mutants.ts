@@ -152,6 +152,69 @@ export function districtMutants(spots: Spot[], rand: () => number, uPx: { value:
   /** debug: keep slot 0 on a spot, fully visible */
   const force = (sp: Spot) => { const s = slots[sp.kind === 0 ? 0 : 2]; s.spot = sp; s.gone = false; s.t = 2; s.dur = 1e9; s.watched = -1e9
     s.U.uO.value.set(sp.c[0], sp.c[1], sp.c[2]); s.U.uU.value.set(sp.u[0], sp.u[1], sp.u[2]); s.U.uN.value.set(sp.n[0], sp.n[1], sp.n[2]); s.U.uClip.value = [sp.hw, sp.hh]; s.U.uClipOn.value = sp.kind === 0 ? 1 : 0; s.U.uDepth.value = sp.kind === 0 ? 0.12 : sp.kind === 1 ? -0.55 : 0; s.cool = 1e9 }
-  return { objs, update, state, force }
+  /**
+   * capture only (?mutcount=N&mutseed=S, static camera): a fixed, countable reveal schedule for a looped clip. N
+   * appearances (up to 7) at set phases of the loop, some easy (near, long), two hard (far window, brief); the first
+   * wraps the loop end, so its eyes are lit on frame 1. Spots are chosen once from what the camera sees inside the Reels
+   * safe zone; `planned` is a pure function of the phase, so the loop is seamless.
+   */
+  const plan = (cands: Spot[], cam: Camera, count: number, seed: number, loopS: number) => {
+    let z = (seed * 2654435761) >>> 0
+    const rnd = () => { z = (z + 0x6d2b79f5) >>> 0; let t = Math.imul(z ^ (z >>> 15), 1 | z); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+    const fwd = new Vector3(); cam.getWorldDirection(fwd)
+    const cp = cam.position, fh = new Vector3(fwd.x, 0, fwd.z).normalize(), rt = new Vector3(-fh.z, 0, fh.x)
+    // figures standing in the park and on the road in front of the camera
+    const ground: Spot[] = []
+    for (let d = 16; d <= 76; d += 4) for (let l = -24; l <= 24; l += 4) { const c: V3 = [cp.x + fh.x * d + rt.x * l, 0, cp.z + fh.z * d + rt.z * l]; const nx = cp.x - c[0], nz = cp.z - c[2], nl = Math.hypot(nx, nz); ground.push({ c, u: [-nz / nl, 0, nx / nl], n: [nx / nl, 0, nz / nl], hw: 1, hh: 1, kind: 2 }) }
+    // in view: projected head inside the safe zone (x 6–82 %, y 22–60 % from the top; the band above is for the caption), facing the camera
+    const seen = [...cands, ...ground].map((sp) => {
+      v.set(sp.c[0] - cp.x, sp.c[1] - cp.y, sp.c[2] - cp.z); const d = v.length(); v.divideScalar(d)
+      const facing = -(v.x * sp.n[0] + v.y * sp.n[1] + v.z * sp.n[2])
+      q.set(sp.c[0], sp.c[1] + (sp.kind === 0 ? 0.2 : 2.0), sp.c[2]).project(cam)
+      return { sp, d, facing, x: q.x * 0.5 + 0.5, y: 0.5 - q.y * 0.5, ok: q.z < 1 && v.dot(fwd) > 0.3 }
+    }).filter((o) => o.ok && o.facing > 0.3 && o.x > 0.06 && o.x < 0.82 && o.y > 0.22 && o.y < 0.6)
+    // role: [label, kind wanted, slot, start phase, duration in scene seconds, distance band 0 near .. 1 far]
+    const roles: [string, number, number, number, number, number][] = [
+      ['hook: window, eyes lit from frame 1', 0, 0, 0.85, 6.2, 0.15], ['window', 0, 1, 0.2, 4, 0.45], ['figure in the park', 2, 2, 0.28, 5.5, 0.2],
+      ['hard: far window, brief', 0, 0, 0.45, 1.8, 1], ['balcony or window', 1, 2, 0.58, 4, 0.5], ['hard: far window, very brief', 0, 1, 0.68, 1.6, 0.95], ['window', 0, 1, 0.04, 2.6, 0.6],
+    ]
+    const used: { x: number; y: number }[] = [], out: { spot: Spot; slot: number; start: number; dur: number; seed: number; warm: number; label: string; x: number; y: number; dist: number }[] = []
+    for (const [label, kind, slot, start, dur, band] of roles.slice(0, Math.max(1, Math.min(7, count)))) {
+      let pool = seen.filter((o) => o.sp.kind === kind && !used.some((u) => Math.hypot(u.x - o.x, (u.y - o.y) * 1.78) < 0.14))
+      if (!pool.length && kind === 1) pool = seen.filter((o) => o.sp.kind === 2 && !used.some((u) => Math.hypot(u.x - o.x, (u.y - o.y) * 1.78) < 0.14))
+      if (!pool.length) continue
+      pool.sort((a, b) => a.d - b.d)
+      const i = Math.min(pool.length - 1, Math.max(0, Math.round(band * (pool.length - 1) + (rnd() - 0.5) * pool.length * 0.15)))
+      const o = pool[i]; used.push(o)
+      out.push({ spot: o.sp, slot: o.sp.kind === 0 ? (slot === 2 ? 0 : slot) : 2, start, dur, seed: rnd() * 50, warm: rnd() < 0.35 ? 1 : 0, label, x: +o.x.toFixed(3), y: +o.y.toFixed(3), dist: +o.d.toFixed(1) })
+    }
+    void loopS
+    return out
+  }
+  const planned = (phase: number, loopS: number, cam: Camera, heat: number, items: ReturnType<typeof plan>) => {
+    lastCam = cam
+    const focal = (cam as unknown as { projectionMatrix: { elements: number[] } }).projectionMatrix.elements[5] * 0.5 * (window.innerHeight || 900)
+    slots.forEach((s, k) => {
+      s.EU.uFocal.value = focal; s.EU.uHeat.value = heat; s.EU.uT.value = phase * loopS
+      const it = items.find((o) => o.slot === k && ((phase - o.start) % 1 + 1) % 1 * loopS < o.dur)
+      if (!it) { s.gone = true; s.U.uA.value = 0; return }
+      const sp = it.spot, t = ((phase - it.start) % 1 + 1) % 1 * loopS, dur = it.dur
+      s.gone = false; s.spot = sp; s.t = t
+      s.U.uO.value.set(sp.c[0], sp.c[1], sp.c[2]); s.U.uU.value.set(sp.u[0], sp.u[1], sp.u[2]); s.U.uN.value.set(sp.n[0], sp.n[1], sp.n[2])
+      s.U.uClip.value = [sp.hw, sp.hh]; s.U.uClipOn.value = sp.kind === 0 ? 1 : 0
+      s.U.uDepth.value = sp.kind === 0 ? 0.12 : sp.kind === 1 ? -0.55 : 0
+      s.U.uS.value = sp.kind === 2 ? 1.4 : 1; s.U.uRimK.value = sp.kind === 0 ? 1 : 2.4; s.EU.uSep.value = Math.abs(S[sp.kind === 0 ? 0 : 3].eyes[1][0] - S[sp.kind === 0 ? 0 : 3].eyes[0][0]) * s.U.uS.value
+      ;(s.back.material as ShaderMaterial).uniforms.uWarm.value = it.warm
+      // brief ones fade faster, so they still reach full strength
+      const fi = Math.min(0.7, dur * 0.3), fo = Math.min(0.8, dur * 0.3)
+      s.U.uA.value = Math.min(1, t / fi) * Math.min(1, Math.max(0, (dur - t) / fo))
+      const side = Math.sin(it.seed) > 0 ? 1 : -1
+      s.U.uSlide.value = side * (1 - Math.min(1, t / Math.min(1.1, dur * 0.4))) * 0.45 * (sp.kind === 0 ? 1 : 0.6) + (dur - t < fo ? side * (fo - (dur - t)) * 0.5 : 0)
+      s.U.uTilt.value = 0.22 * Math.sin(t * 0.9 + it.seed) + 0.1 * vnoise(t * 0.7, it.seed, 1)
+      v.set(sp.c[0] - cam.position.x, 0, sp.c[2] - cam.position.z).normalize()
+      s.EU.uGaze.value = [Math.max(-0.03, Math.min(0.03, -(v.x * sp.u[0] + v.z * sp.u[2]) * 0.05)), 0]
+    })
+  }
+  return { objs, update, state, force, plan, planned }
 }
 void TAU
