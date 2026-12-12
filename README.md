@@ -8,6 +8,19 @@ Three scenes drawn live from points in your browser. No video, no scan, no 3D mo
 
 Both scenes have knobs (light, speed, colour and so on). Every setting is written into the address, so a copied link opens your version. Live version: https://hretheum.com/play/pointcloud
 
+## Generative forms (prototypes)
+
+The same Park alley in four other generative forms, for comparison (three.js only, Polish lab pages, 10 s seamless loop,
+9:16, the camera travels one period of the place per loop): `dist/threejs/forms-contour.html` (topographic contour lines
+and a sweeping scan), `forms-flow.html` (flowing threads), `forms-voxel.html` (cubes), `forms-growth.html` (mycelium that
+grows ahead of the camera and crumbles beside it). Live preview: https://forms-lab.eof-fb9.workers.dev
+
+- `threejs/forms-place.ts`: the place as plain shapes (path, ground, trees, bushes, lamps), periodic in z, and the dolly.
+- `threejs/forms-common.ts`: meshes, the stage with three tiled copies of the place, the engine (`renderAt(t)` for capture).
+- `threejs/forms-{contour,flow,voxel,growth}.ts`: one form each; `forms-params.ts`: knobs; `forms-standalone.ts`: the page.
+- Address: every knob (`loop`, `light` and the form's own), plus `bare=1` (stage only) and `capture=1` (no clock;
+  `window.__forms.renderAt(t)` draws loop time `t` seconds).
+
 ## Swamp
 
 A night swamp of dots, a seamless 24-second loop. The boardwalk is empty; the leshy stands on it only in the reflection in the water. A drop breaks the reflection, he falls apart and gathers again. Captions made of dots explain who he is, one line at a time.
