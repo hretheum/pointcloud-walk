@@ -31,8 +31,14 @@ def inv(E, N):
 E0, N0 = a.centre; h = a.size / 2 + 60
 s, w = inv(E0 - h, N0 - h); n, e = inv(E0 + h, N0 + h)
 q = f'[out:json][timeout:60];way["highway"]({s},{w},{n},{e});(._;>;);out body;'
-req = urllib.request.Request('https://overpass-api.de/api/interpreter', data=urllib.parse.urlencode({'data': q}).encode(), headers={'User-Agent': 'pointcloud-walk-gugik-lab/1.0'})
-js = json.load(urllib.request.urlopen(req, timeout=90))
+js = None
+for url in ('https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'):
+    try:
+        req = urllib.request.Request(url, data=urllib.parse.urlencode({'data': q}).encode(), headers={'User-Agent': 'pointcloud-walk-gugik-lab/1.0'})
+        js = json.load(urllib.request.urlopen(req, timeout=90)); break
+    except Exception as ex:
+        print('overpass failed', url, ex)
+if js is None: raise SystemExit('no Overpass mirror answered')
 nodes = {el['id']: el for el in js['elements'] if el['type'] == 'node'}
 ways = [el for el in js['elements'] if el['type'] == 'way']
 SKIP = {'motorway', 'trunk', 'proposed', 'construction', 'bus_stop', 'platform', 'corridor', 'elevator', 'steps'}

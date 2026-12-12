@@ -17,4 +17,18 @@ export const PLACES: Record<string, PlaceCfg> = {
     },
     credit: 'GUGiK, dane pomiarowe LIDAR 2023 (arkusze 6.129.30.09.3, 6.129.30.14.1)',
   },
+  'nowa-huta': {
+    id: 'nowa-huta', name: 'Nowa Huta, Kraków', label: 'Plac Centralny i Aleja Róż w Nowej Hucie jako chmura punktów ze skanu GUGiK',
+    // socrealist blocks: pale ochre-grey render, a tall rusticated ground floor, regular big windows, a heavy cornice
+    wall: [0.46, 0.41, 0.32], roofC: [0.15, 0.14, 0.13], groundC: [0.15, 0.15, 0.15], vegC: [0.04, 0.09, 0.04], rgbMix: 0,
+    storey: 3.4, pitch: 3.3, winW: 1.45, winH: 1.85, sill: 0.95, plinth: 1.6, arch: 0, joints: [3.3, 3.4],
+    path: [[-60, -40], [60, -40], [60, 40], [-60, 40]], square: [23, 38], routeC: [10, 30], routeR: 170,
+    ground: { road: 'asphalt', walk: 'slabs', sett: [0.17, 0.16, 0.15], asphalt: [0.1, 0.1, 0.11], slab: [0.17, 0.17, 0.16], kerb: [0.28, 0.27, 0.25] },
+    eye: 3.2, ahead: 40, lean: 0, tallEye: 6,
+    defaults: {
+      desktop: { gain: 0.65, light: 2.5, decay: 2, facade: 2, ambient: 0.6, veins: 2.5, eye: 14, camTilt: -13, scan: 2, plants: 2.5, veg: 1, wander: 0.35 },
+      phone: { gain: 0.7, light: 2.5, decay: 2, facade: 1.4, ambient: 0.6, veins: 1.8, eye: 10, camTilt: -12, scan: 2, plants: 2, veg: 1, wander: 0.35 },
+    },
+    credit: 'GUGiK, dane pomiarowe LIDAR 2021 (arkusze 7.125.12.07, 7.125.12.08)',
+  },
 }

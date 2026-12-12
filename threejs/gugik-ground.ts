@@ -115,7 +115,7 @@ export function groundTiles(S: Streets, style: GroundStyle, groundAt: (x: number
         else { const tone = 0.7 + 0.45 * hs(Math.floor(u / a), Math.floor((bd - g.hw) / b)); c = kind === 'bricks' ? [style.sett[0] * 1.15 * tone, style.sett[1] * 0.65 * tone, style.sett[2] * 0.55 * tone] : [style.slab[0] * tone, style.slab[1] * tone, style.slab[2] * tone]; if (patch > 0.75) z += 0.03 * decay * hs(Math.floor(u / a), 2) }
       }
       if (sunken) z -= 0.12 * decay * (patch - 0.82) * 6
-      if (puddle) { z = groundAt(x, y) + 0.005; const sh = 0.5 + 0.5 * vnoise(x * 1.7, y * 1.7, 44); c = [0.05 * sh + 0.02, 0.06 * sh + 0.025, 0.08 * sh + 0.04]; lit = 1.8 } // flat, cool, catching the light
+      if (puddle) { z = groundAt(x, y) + 0.005; const sh = 0.5 + 0.5 * vnoise(x * 1.7, y * 1.7, 44); c = [0.05 * sh + 0.03, 0.055 * sh + 0.03, 0.065 * sh + 0.035]; lit = 1.5 } // flat, cool, catching the light
       else if (litter < 0.012 * (0.5 + decay)) c = hs(x * 3, y) < 0.7 ? [0.32, 0.17, 0.06] : [0.24, 0.23, 0.2] // fallen leaves, litter
       put(x, y, z, [c[0] * lit, c[1] * lit, c[2] * lit])
     }

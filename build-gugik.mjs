@@ -15,6 +15,8 @@ mkdirSync(join(outDir, 'data'), { recursive: true })
 export const PAGES = [
   { id: 'slask', path: 'slask', name: 'Śląsk: Nikiszowiec', where: 'Katowice, osiedle robotnicze z czerwonej cegły (1908–1919)',
     blurb: 'Familoki Nikiszowca jako chmura punktów z lotniczego skanu GUGiK: prawdziwe dachy, podwórza, ulice i drzewa, nocą, po latach bez ludzi. Ciepła ceglana czerwień, łukowe okna, grzybnia na bruku i ścianach, kilka tlących się okien, mutanci w ciemnych oknach.' },
+  { id: 'nowa-huta', path: 'nowa-huta', name: 'Nowa Huta: Plac Centralny i Aleja Róż', where: 'Kraków, socrealistyczne centrum dzielnicy (lata 50.)',
+    blurb: 'Monumentalne, symetryczne bloki Placu Centralnego i Alei Róż z lotniczego skanu GUGiK: wysokie, boniowane partery, regularne okna, ciężkie gzymsy, szerokie aleje. Nocą, opuszczone: grzybnia na płytach chodników, tlące się okna, mutanci, kamera jeździ losowo po prawdziwych ulicach.' },
 ]
 
 const EXTRA_CSS = `
