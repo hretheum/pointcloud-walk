@@ -21,6 +21,22 @@ grows ahead of the camera and crumbles beside it). Live preview: https://forms-l
 - Address: every knob (`loop`, `light` and the form's own), plus `bare=1` (stage only) and `capture=1` (no clock;
   `window.__forms.renderAt(t)` draws loop time `t` seconds).
 
+## Zone (the overgrown district)
+
+A fictional town in an exclusion zone as a point cloud: an estate in the spirit of Soviet modernism, a ring road with
+rusted cars, a park with a Ferris wheel that sways and creaks in the wind. Decay is uneven per building, urban
+succession flora (28 species) and mycelium are fine glowing strands, a few windows smoulder, and figures with two ember
+eyes (folk horror, made up) appear for 3–6 s where the camera looks. The night soundscape (wolves, owls, frogs, wind in
+broken panes, a few shifted „mutated” calls) is synthesized in Web Audio and starts only on a tap. Device profiles
+(phone-low, phone-high, desktop), knobs in the address, F for full screen. It is not a reconstruction of any real place.
+
+- `threejs/growth-a07v3-dzielnica-chmura.ts`: the scene; `growth-district.ts` (the point cloud), `growth-district-car.ts`,
+  `growth-district-flora.ts`, `growth-district-mutants.ts`, `growth-district-audio.ts`; shared `growth-kit.ts`.
+- Single file: `dist/myth/a07-v3.html` (built by `node build-myth.mjs`; the other `dist/myth/a*.html` are the other
+  growth directions).
+- Article: https://hretheum.com/experiments/pointcloud-zone-an-overgrown-city-of-dots (PL:
+  https://hretheum.com/pl/experiments/pointcloud-strefa-zarosniete-miasto-z-kropek).
+
 ## Swamp
 
 A night swamp of dots, a seamless 24-second loop. The boardwalk is empty; the leshy stands on it only in the reflection in the water. A drop breaks the reflection, he falls apart and gathers again. Captions made of dots explain who he is, one line at a time.
