@@ -207,3 +207,26 @@ let shared: DistrictAudio | null = null
 export function districtAudio() { if (!shared) shared = new DistrictAudio(); return shared }
 type V3s = [number, number, number][]
 type V3 = [number, number, number]
+
+/**
+ * Phones: iOS mutes Web Audio while the ring/silent switch is on unless the page is in a media "playback" session.
+ * Called synchronously inside the tap: it sets the iOS 17+ audio session to playback and starts a looping silent
+ * <audio> element (a generated WAV), which moves the page into playback; then resumes the context in the same gesture.
+ */
+let silentEl: HTMLAudioElement | null = null
+export function unlockAudio(a: DistrictAudio) {
+  try { const ns = navigator as unknown as { audioSession?: { type: string } }; if (ns.audioSession) ns.audioSession.type = 'playback' } catch { /* older browsers */ }
+  if (!silentEl) {
+    // 0.5 s of silence, 8 kHz mono 16-bit PCM, built here (no file, no network)
+    const n = 4000, buf = new ArrayBuffer(44 + n * 2), d = new DataView(buf)
+    const str = (o: number, t: string) => { for (let i = 0; i < t.length; i++) d.setUint8(o + i, t.charCodeAt(i)) }
+    str(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true)
+    d.setUint32(24, 8000, true); d.setUint32(28, 16000, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); str(36, 'data'); d.setUint32(40, n * 2, true)
+    silentEl = new Audio(URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })))
+    silentEl.loop = true; silentEl.setAttribute('playsinline', ''); silentEl.volume = 0.01
+  }
+  void silentEl.play().catch(() => { /* not allowed: Web Audio may still play */ })
+  return a.ctx.resume()
+}
+export function releaseAudio() { silentEl?.pause() }
+

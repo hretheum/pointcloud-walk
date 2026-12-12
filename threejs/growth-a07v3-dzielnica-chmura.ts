@@ -15,7 +15,7 @@ import type { Props } from './forms-common'
 import { mountKit, Sketch, colonize, cords, hyphae, smoothTree, meander, smoothstep, strandMesh, fillMesh, dotPoints, halo, backdrop, storyAt, setLight, drawMask, maskAt, makeRand, vnoise, TAU, type Node, type V3, type RGB, type KitU } from './growth-kit'
 import { Cloud, cloudObjects, type CloudU, type WheelU, type WinRef } from './growth-district'
 import { car } from './growth-district-car'
-import { districtAudio, rms, type DistrictAudio } from './growth-district-audio'
+import { districtAudio, rms, unlockAudio, releaseAudio, type DistrictAudio } from './growth-district-audio'
 import { Flora } from './growth-district-flora'
 import { districtMutants, type Spot } from './growth-district-mutants'
 
@@ -626,7 +626,12 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
         audio.setAnchors(anchors)
         soundOn = !soundOn; soundState.on = soundOn; audio.live = soundOn
         // off: the output stage to exactly 0 at once, then the context suspended (nothing processed at all)
-        if (soundOn) void audio.ctx.resume(); else { const au = audio; au.out.gain.cancelScheduledValues(au.ctx.currentTime); au.out.gain.setValueAtTime(0, au.ctx.currentTime); setTimeout(() => { if (!soundState.on) void au.ctx.suspend() }, 250) }
+        if (soundOn) {
+          // synchronously inside the tap (phones need the gesture); if the context does not run, offer the tap again
+          const au = audio
+          void unlockAudio(au).then(() => { if (au.ctx.state !== 'running' && soundState.on) { soundOn = false; soundState.on = false; au.live = false; b.textContent = '♪ Włącz dźwięk (dotknij jeszcze raz)'; b.setAttribute('aria-pressed', 'false') } })
+        } else {
+          releaseAudio(); const au = audio; au.out.gain.cancelScheduledValues(au.ctx.currentTime); au.out.gain.setValueAtTime(0, au.ctx.currentTime); setTimeout(() => { if (!soundState.on) void au.ctx.suspend() }, 250) }
         b.textContent = soundOn ? '♪ Wycisz' : '♪ Włącz dźwięk'; b.setAttribute('aria-pressed', String(soundOn))
       })
       b.textContent = soundOn ? '♪ Wycisz' : '♪ Włącz dźwięk'; b.setAttribute('aria-pressed', String(soundOn))
