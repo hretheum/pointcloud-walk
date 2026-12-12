@@ -24,6 +24,35 @@ if (typeof location !== 'undefined') { const q = new URLSearchParams(location.se
 
 const soundState = { on: false }
 
+// ---- device profile: phone-low, phone-high or desktop. ?profile= overrides; the choice is stored; the page steps down
+// when it runs under ~40 fps for 3 s and up (once per session) when it runs well above 55 fps
+type Profile = 'phone-low' | 'phone-high' | 'desktop'
+const PROFILES: Profile[] = ['phone-low', 'phone-high', 'desktop']
+function detectProfile(): Profile {
+  const q = new URLSearchParams(location.search).get('profile') as Profile | null
+  if (q && PROFILES.includes(q)) return q
+  try { const s = localStorage.getItem('prypec-profile') as Profile | null; if (s && PROFILES.includes(s)) return s } catch { /* private mode */ }
+  const w = Math.min(screen.width, screen.height), coarse = matchMedia('(pointer: coarse)').matches
+  const mobileUA = /iPhone|iPad|Android|Mobile/i.test(navigator.userAgent) || (navigator as unknown as { userAgentData?: { mobile?: boolean } }).userAgentData?.mobile === true
+  if (!(mobileUA || (coarse && w < 600))) return 'desktop'
+  const cores = navigator.hardwareConcurrency || 4, mem = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 4, dpr = devicePixelRatio || 1
+  return cores >= 6 && mem >= 4 && dpr >= 2.5 ? 'phone-high' : 'phone-low'
+}
+const profile = { id: typeof location !== 'undefined' ? detectProfile() : ('desktop' as Profile), slow: 0, fast: 0, frames: 0, t: 0 }
+/** what each profile changes (desktop is Eryk's tuning, untouched) */
+const PROF = {
+  desktop: { k: 1, far: 1, ptK: 1, thick: 1, gain: 1, smoulder: 1, maxPr: undefined as number | undefined, mpx: undefined as number | undefined, hfov: 44, near: false, eyeK: 1, maxWin: 45 },
+  'phone-high': { k: 0.5, far: 0.35, ptK: 1.55, thick: 1.4, gain: 1.15, smoulder: 1.25, maxPr: 2, mpx: 1.9e6, hfov: 36, near: true, eyeK: 1.35, maxWin: 32 },
+  'phone-low': { k: 0.3, far: 0.3, ptK: 1.7, thick: 1.4, gain: 1.2, smoulder: 1.25, maxPr: 1.5, mpx: 1.1e6, hfov: 36, near: true, eyeK: 1.35, maxWin: 30 },
+}
+function stepProfile(dir: -1 | 1) {
+  const i = PROFILES.indexOf(profile.id) + dir
+  if (i < 0 || i >= PROFILES.length) return
+  if (dir > 0) { try { if (sessionStorage.getItem('prypec-stepped-up')) return; sessionStorage.setItem('prypec-stepped-up', '1') } catch { return } }
+  try { localStorage.setItem('prypec-profile', PROFILES[i]) } catch { return }
+  location.reload()
+}
+
 export const knobs: Knob[] = [
   { key: 'loop', label: 'Długość pętli (s)', def: 49, min: 20, max: 160, step: 1 },
   { key: 'camLaps', label: 'Okrążenia kamery na pętlę (0 = stoi)', def: 1, min: 0, max: 3, step: 1 },
@@ -70,8 +99,13 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
   return mountKit(canvas, getProps, { ...opts, background: 0x010204 }, (st) => {
     const T0 = performance.now()
     const P = getProps(), rand = makeRand(P.seed)
-    const small = Math.min(window.innerWidth || 1024, window.innerHeight || 1024) < 500
-    const cl = new Cloud(rand, P.detail * (small && !opts.capture ? 0.4 : 1))
+    const small = profile.id !== 'desktop'
+    const PR = PROF[profile.id]
+    st.setBudget(PR.maxPr, PR.mpx)
+    const cl = new Cloud(rand, P.detail * PR.k)
+    // phones: keep the detail where it matters (the ring street and the near blocks, high up on them, the park edge),
+    // thin out the far ring and the open ground (importance sampling instead of uniform decimation)
+    if (PR.near) cl.keep = (p) => { const r = Math.hypot(p[0], p[2]); if (r > 75) return PR.far; if (p[1] < 0.3 && (r < ROAD_IN - 4 || r > ROAD_OUT + 6)) return 0.5; return 1 }
     const cam = st.persp(60, 44)
     const U = st.U
     st.scene.add(backdrop('vec2 c = floor(uv * uRes / 3.0); float s = step(0.998, h21(c)) * h21(c + 5.0); col = mix(vec3(0.03, 0.035, 0.05), vec3(0.004, 0.005, 0.012), smoothstep(0.35, 0.9, uv.y)) + vec3(0.6, 0.65, 0.8) * s * smoothstep(0.55, 0.9, uv.y) * 0.6;', U))
@@ -95,7 +129,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     const tuft = (p: V3, h: number, g = -1) => { for (let k = 0; k < 5 + Math.floor(rand() * 5); k++) { const a = rand() * TAU, l = h * (0.5 + rand() * 0.7), b: V3 = [p[0] + Math.cos(a) * l * 0.35, p[1] + l, p[2] + Math.sin(a) * l * 0.35]; plants.line([p, [p[0] + (b[0] - p[0]) * 0.5, p[1] + l * 0.6, p[2] + (b[2] - p[2]) * 0.5], b], g, g < 0 ? g : g + 0.02, 0.7, 0.2, PL, 0.6) } }
     const DB = P.decay
     const flora = new Flora(plants, rand)
-    const pcl = new Cloud(rand, cl.k) // dense props, dimmed with distance (cars, shelters, kiosks, signs, letters, kerbs, the pavilion)
+    const pcl = new Cloud(rand, P.detail * Math.max(PR.k, 0.6)) // dense props, dimmed with distance (cars, shelters, kiosks, signs, letters, kerbs, the pavilion)
     const balcSpots: Spot[] = []
     const faces: Face[] = [], wins: Win[] = [], blocks: { C: V3; X: V3; Z: V3; W: number; D: number; near: boolean }[] = []
     // rooftop letters: our own words rasterized into a dot grid
@@ -308,7 +342,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
             const pu = boxes[li][tilt[li] > 0 ? 0 : 1] * px, pv = lh * 0.78, a = tilt[li], du = u - pu, dv = v - pv
             p = add(add(o, X, pu + du * Math.cos(a) - dv * Math.sin(a)), Y, pv + du * Math.sin(a) + dv * Math.cos(a))
           }
-          pcl.pt(p, [0.3, 0.26, 0.22])
+          pcl.pt(p, PR.near ? [0.55, 0.47, 0.4] : [0.3, 0.26, 0.22])
         }
         for (let li = 0; li < boxes.length; li++) if (fate[li] === 1) for (const fy of [0.15, 0.7]) cl.box(add(add(add(o, X, (boxes[li][0] + boxes[li][1]) / 2 * px), Y, lh * fy), Z, 0.35), X, Z, 0.12, 0.12, 0.12, 900, RUST)
         const sc0 = add(add(o, X, lw / 2), Y, lh * 0.45)
@@ -603,13 +637,13 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     const lampEmber = lampPos[Math.floor(rand() * lampPos.length)]
     // mutants appear where the camera looks: dark windows of the near blocks, sometimes a balcony, one far down the street
     const winSpots: Spot[] = frontW.filter((w) => !lit.includes(w) && w.vc > 2 && w.face.near).map((w) => ({ c: w.at(w.uc, w.vc, 0), u: w.face.u, n: w.face.n, hw: w.w / 2, hh: w.h / 2, kind: 0 as const }))
-    const M = districtMutants([...winSpots, ...balcSpots.filter(() => rand() < 0.5)], rand, U.uPx)
+    const M = districtMutants([...winSpots, ...balcSpots.filter(() => rand() < 0.5)], rand, U.uPx, { maxWin: PR.maxWin, eyeK: PR.eyeK })
     let streetSp: Spot[] = []
     ;(window as unknown as { __mutants: unknown }).__mutants = M.state
     // ---- assemble
     U.uAmb.value = 0.1
     U.uFillW.value = 0.05
-    const CU: CloudU = { uGain: { value: 1 }, uScanO: { value: [0, 0, 0] }, uScanR: { value: 0 }, uVel: { value: [0, 0, 0] }, uFogK: { value: 0.016 }, uPx: U.uPx }
+    const CU: CloudU = { uDenseD: { value: PR.near ? 24 : 14 }, uPtK: { value: 1 }, uGain: { value: 1 }, uScanO: { value: [0, 0, 0] }, uScanR: { value: 0 }, uVel: { value: [0, 0, 0] }, uFogK: { value: 0.016 }, uPx: U.uPx }
     const Ue: KitU = { ...U, uLight: { value: 1 } }
     const WU: WheelU = { uWC: { value: [...WC] }, uWAx: { value: [...WZ] }, uTh: { value: 0 }, uSw: { value: 0 }, uT: { value: 0 } }
     // the wind: a slow irregular sway of the rim (periodic in the loop), the cabins swinging behind it
@@ -656,18 +690,21 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       strandMesh(plants, U, { lit: 0.4, fog: 0.013, depth: true }), lampH.obj, ...M.objs,
     )
     for (const o of objs) { o.frustumCulled = false; st.scene.add(o) }
-    ;(window as unknown as { __districtStats: unknown }).__districtStats = { points: (cl.P.length + pcl.P.length + wcl.P.length) / 3, strands: net.E.length + plants.E.length, buildMs: Math.round(performance.now() - T0) }
+    ;(window as unknown as { __districtStats: unknown }).__districtStats = { profile: profile.id, points: (cl.P.length + pcl.P.length + wcl.P.length) / 3, strands: net.E.length + plants.E.length, buildMs: Math.round(performance.now() - T0) }
     return (phase, p) => {
       const s = storyAt(phase, 0.1)
       U.uFront.value = s.front; U.uRetract.value = s.retract
-      U.uLight.value = p.light; U.uThick.value = p.thick; U.uGlowK.value = 0.8
+      U.uLight.value = p.light; U.uThick.value = p.thick * PR.thick; U.uGlowK.value = 0.8
       const br = (k: number) => 0.55 + 0.25 * Math.sin(phase * TAU * (3 + k) + k * 1.7) * Math.sin(phase * TAU * 7 + k)
-      Ue.uLight.value = p.smoulder * br(0)
+      Ue.uLight.value = p.smoulder * PR.smoulder * br(0)
       lights.slice(0, 3).forEach((q, i) => setLight(U, i, q, [0.9 * p.smoulder * br(i), 0.35 * p.smoulder * br(i), 0.12 * p.smoulder * br(i)], 0.35))
       setLight(U, 3, lampEmber, [0.6 * p.smoulder * br(5), 0.28 * p.smoulder * br(5), 0.1 * p.smoulder * br(5)], 0.3)
       lampH.k.value = 0.5 * p.smoulder * br(5)
       const th = theta(phase, p.wind), dph = 0.002
       WU.uTh.value = th; WU.uSw.value = 0.09 * p.wind * (0.6 + 0.4 * gust(phase)); WU.uT.value = phase * TAU
+      if (!opts.capture && !new URLSearchParams(location.search).get('profile')) {
+        const now = performance.now(); if (profile.t) { const f = 1000 / Math.max(1, now - profile.t); profile.slow = f < 40 ? profile.slow + (now - profile.t) : 0; profile.fast = f > 57 ? profile.fast + (now - profile.t) : 0; if (profile.slow > 3000 && profile.id !== 'desktop') stepProfile(-1); else if (profile.fast > 6000 && profile.id !== 'desktop' && PROFILES.indexOf(profile.id) < 1) stepProfile(1) } profile.t = now
+      }
       const loopS = p.loop || 60, dtN = Math.max(0.001, (((phase - lastPh) % 1 + 1) % 1) * loopS)
       if (audio && soundOn && lastPh >= 0) {
         const dt = dtN
@@ -680,18 +717,21 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       lastPh = phase
       // the walk round the ring; portrait screens rise and look across the park, so the district reads in layers
       const { w, h } = st.size(), portrait = h > w * 1.15
-      const a = phase * TAU * Math.round(p.camLaps), R = p.camRadius > 0 ? p.camRadius : portrait ? RING + 5 : RING + 1.5, H = portrait ? p.tall : p.height
-      st.setFov(p.camFov > 0 ? p.camFov : 60, p.camFov > 0 ? Math.min(p.camFov, 44) : 44)
+      const a = phase * TAU * Math.round(p.camLaps), R = p.camRadius > 0 ? p.camRadius : portrait ? (PR.near ? RING - 1 : RING + 5) : RING + 1.5, H = portrait ? (PR.near ? p.tall * 0.45 : p.tall) : p.height
+      st.setFov(p.camFov > 0 ? p.camFov : 60, p.camFov > 0 ? Math.min(p.camFov, PR.hfov) : PR.hfov)
       const pos: V3 = [Math.cos(a) * R, H + 0.04 * Math.sin(phase * TAU * 30), Math.sin(a) * R]
       const tan: V3 = [-Math.sin(a), 0, Math.cos(a)], inw: V3 = [-Math.cos(a), 0, -Math.sin(a)]
       cam.position.set(...pos)
       if (carCam >= 0 && carCams[carCam]) { const cc = carCams[carCam]; cam.position.set(...cc.pos); cam.lookAt(...cc.at); return }
       if (mutCam >= 0) { const sp = mutCam < 100 ? winSpots[Math.floor(mutCam * 37) % winSpots.length] : balcSpots[mutCam % balcSpots.length]; M.force(sp); const d = Number(new URLSearchParams(location.search).get('mutd') ?? 14); cam.position.set(sp.c[0] + sp.n[0] * d, sp.c[1] + 1, sp.c[2] + sp.n[2] * d); cam.lookAt(sp.c[0], sp.c[1] + 0.3, sp.c[2]); cam.updateMatrixWorld(); M.update(0.02, cam, 1, p.eyes, () => []); return }
       if (signCam >= 0 && signCams[signCam]) { const cc = signCams[signCam]; cam.position.set(...cc.pos); cam.lookAt(...cc.at); return }
-      const tg: V3 = portrait ? [pos[0] + (tan[0] * 0.3 + inw[0] * 0.95) * 30, H * 0.92, pos[2] + (tan[2] * 0.3 + inw[2] * 0.95) * 30] : [pos[0] + (tan[0] * 0.62 + inw[0] * 0.78) * 20, H + 5.5, pos[2] + (tan[2] * 0.62 + inw[2] * 0.78) * 20]
+      // phones in portrait look along the curving street (near blocks with their signs and windows on one side, cars and
+      // the park on the other); other portrait screens look across the park as before
+      const tg: V3 = portrait && PR.near ? [pos[0] + (tan[0] * 0.85 + inw[0] * 0.4) * 30, H * 1.05, pos[2] + (tan[2] * 0.85 + inw[2] * 0.4) * 30] : portrait ? [pos[0] + (tan[0] * 0.3 + inw[0] * 0.95) * 30, H * 0.92, pos[2] + (tan[2] * 0.3 + inw[2] * 0.95) * 30] : [pos[0] + (tan[0] * 0.62 + inw[0] * 0.78) * 20, H + 5.5, pos[2] + (tan[2] * 0.62 + inw[2] * 0.78) * 20]
       // tilt: the default pitch plus the knob, clamped so the horizon never flips
       const dx = tg[0] - pos[0], dy = tg[1] - pos[1], dz = tg[2] - pos[2], hz = Math.hypot(dx, dz)
-      const pitch = Math.max(-1.35, Math.min(1.35, Math.atan2(dy, hz) + (p.camTilt * Math.PI) / 180))
+      // portrait: half of the tilt (the tall frame already shows the ground), so the blocks stay in the picture
+      const pitch = Math.max(-1.35, Math.min(1.35, Math.atan2(dy, hz) + ((portrait ? (PR.near ? 0.15 : 0.5) : 1) * p.camTilt * Math.PI) / 180))
       cam.lookAt(pos[0] + (dx / hz) * Math.cos(pitch) * 20, pos[1] + Math.sin(pitch) * 20, pos[2] + (dz / hz) * Math.cos(pitch) * 20)
       // the street figure stands on the ring road well ahead of the walker, facing it
       streetSp = []
@@ -700,7 +740,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       M.update(Math.min(0.5, dtN), cam, p.mutants, p.eyes, () => streetSp)
       if (audio && soundOn) audio.night(Math.min(0.5, dtN), pos, [dx / hz * Math.cos(pitch), Math.sin(pitch), dz / hz * Math.cos(pitch)])
       // the scan: a ring sweeping out from the walker four times a loop; streaks trail along the walk
-      CU.uGain.value = p.gain; CU.uScanO.value = [pos[0], 0, pos[2]]; CU.uScanR.value = ((phase * 4) % 1) * 70 * (p.scan > 0 ? 1 : 0) + (p.scan > 0 ? 0 : 1e4)
+      CU.uGain.value = p.gain * PR.gain; CU.uPtK!.value = PR.ptK; CU.uScanO.value = [pos[0], 0, pos[2]]; CU.uScanR.value = ((phase * 4) % 1) * 70 * (p.scan > 0 ? 1 : 0) + (p.scan > 0 ? 0 : 1e4)
       CU.uVel.value = [tan[0] * p.streak * 0.6, 0, tan[2] * p.streak * 0.6]
     }
   })

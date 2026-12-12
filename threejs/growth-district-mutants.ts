@@ -46,7 +46,8 @@ void main() {
   gl_Position = projectionMatrix * mv;
 }`
 
-export function districtMutants(spots: Spot[], rand: () => number, uPx: { value: number }) {
+export function districtMutants(spots: Spot[], rand: () => number, uPx: { value: number }, o: { maxWin?: number; eyeK?: number } = {}) {
+  const maxWin = o.maxWin ?? 45
   const S = shapes(), objs: Object3D[] = []
   // three slots that can be on stage at once (two windows or balconies, one in the street)
   const slots = [0, 1, 2].map((i) => {
@@ -78,7 +79,7 @@ export function districtMutants(spots: Spot[], rand: () => number, uPx: { value:
     eg.setAttribute('part', new Float32BufferAttribute([1, 1], 1)); eg.setAttribute('rim', new Float32BufferAttribute([0, 1], 1))
     const EU = { ...U, uSep: { value: Math.abs(sh.eyes[1][0] - sh.eyes[0][0]) }, uFocal: { value: 800 }, uGaze: { value: [0, 0] }, uHeat: { value: 1 }, uT: { value: 0 } }
     const eyes = new Points(eg, new ShaderMaterial({ transparent: true, depthWrite: false, depthTest: true, blending: AdditiveBlending, uniforms: EU,
-      vertexShader: VERT.replace('attribute float part;', 'attribute float part; uniform float uSep; uniform float uFocal; uniform vec2 uGaze; uniform float uT;').replace('vec2 q = position.xy;', 'vec2 q = position.xy + uGaze;').replace('gl_PointSize = clamp(18.0 / -mv.z, 1.4, 4.0) * uPx;', 'float sep = uSep * uFocal / -mv.z; gl_PointSize = clamp(sep * 0.65, 4.4, 12.0) * uPx; vRim = 0.85 + 0.15 * sin(uT * 23.0 + rim * 2.1) * sin(uT * 7.0 + rim);'),
+      vertexShader: VERT.replace('attribute float part;', 'attribute float part; uniform float uSep; uniform float uFocal; uniform vec2 uGaze; uniform float uT;').replace('vec2 q = position.xy;', 'vec2 q = position.xy + uGaze;').replace('gl_PointSize = clamp(18.0 / -mv.z, 1.4, 4.0) * uPx;', 'float sep = uSep * uFocal / -mv.z; gl_PointSize = clamp(sep * 0.65, ' + (4.4 * (o.eyeK ?? 1)).toFixed(2) + ', ' + (12 * (o.eyeK ?? 1)).toFixed(2) + ') * uPx; vRim = 0.85 + 0.15 * sin(uT * 23.0 + rim * 2.1) * sin(uT * 7.0 + rim);'),
       fragmentShader: 'uniform float uHeat; varying float vA; varying float vRim; varying float vOut; void main(){ if (vOut > 0.5 || vA < 0.01) discard; vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0; if (r > 1.0) discard; float core = exp(-r * r * 9.0), glow = exp(-r * 3.0) * 0.45; gl_FragColor = vec4((vec3(1.0, 0.66, 0.3) * core * 1.5 + vec3(1.0, 0.3, 0.05) * glow) * vA * uHeat * vRim, 1.0); }' }))
     for (const o of [back, dark, rimP, eyes]) { o.frustumCulled = false; objs.push(o) }
     back.renderOrder = 6; dark.renderOrder = 7; rimP.renderOrder = 8; eyes.renderOrder = 9
@@ -110,7 +111,7 @@ export function districtMutants(spots: Spot[], rand: () => number, uPx: { value:
         for (const sp of cands) {
           if (s.kind === 'window' && slots.some((o) => o !== s && !o.gone && o.spot === sp)) continue
           v.set(sp.c[0] - camP.x, sp.c[1] - camP.y, sp.c[2] - camP.z)
-          const d = v.length(); if (d < 8 || d > (s.kind === 'street' ? 70 : 45)) continue
+          const d = v.length(); if (d < 8 || d > (s.kind === 'street' ? 70 : maxWin)) continue
           v.divideScalar(d)
           const facing = -(v.x * sp.n[0] + v.y * sp.n[1] + v.z * sp.n[2])
           if (facing < 0.45 || v.dot(fwd) < 0.3) continue

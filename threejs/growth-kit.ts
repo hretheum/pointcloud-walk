@@ -468,6 +468,8 @@ export interface KitStage {
   size(): { w: number; h: number }
   /** changes the perspective camera's vertical fov (deg) and minimum horizontal fov */
   setFov(fov: number, minHFov?: number): void
+  /** drawing-buffer budget: the largest pixel ratio and the most pixels (device profiles) */
+  setBudget(maxPr?: number, mpx?: number): void
 }
 
 /** mounts a direction: `setup` builds once and returns update(phase, props), called before each frame */
@@ -481,6 +483,7 @@ export function mountKit(
   const scene = new Scene()
   const U = kitUniforms()
   let pc: { cam: PerspectiveCamera; fov: number; hfov: number } | null = null
+  const budget: { maxPr?: number; mpx?: number } = {}
   let oc: { cam: OrthographicCamera; cx: number; cy: number; hw: number; hh: number } | null = null
   const st: KitStage = {
     renderer, scene, U, canvas, camera: new PerspectiveCamera(50, 9 / 16, 0.05, 400),
@@ -488,12 +491,13 @@ export function mountKit(
     ortho(cx, cy, hw, hh) { const cam = new OrthographicCamera(-1, 1, 1, -1, -100, 100); cam.position.set(0, 0, 10); oc = { cam, cx, cy, hw, hh }; pc = null; st.camera = cam; U.uPersp.value = 0; return cam },
     size() { return { w: canvas.clientWidth || 540, h: canvas.clientHeight || 960 } },
     setFov(fov, hfov) { if (pc) { pc.fov = fov; if (hfov !== undefined) pc.hfov = hfov } },
+    setBudget(maxPr, mpx) { budget.maxPr = maxPr; budget.mpx = mpx },
   }
   const update = setup(st)
   const resize = () => {
     const { w, h } = st.size()
     const phone = Math.min(w, h) < 500
-    const pr = Math.min(window.devicePixelRatio || 1, phone ? 1.5 : 2, Math.sqrt((phone ? 1.2e6 : 2.6e6) / Math.max(1, w * h)))
+    const pr = Math.min(window.devicePixelRatio || 1, budget.maxPr ?? (phone ? 1.5 : 2), Math.sqrt((budget.mpx ?? (phone ? 1.2e6 : 2.6e6)) / Math.max(1, w * h)))
     if (Math.abs(renderer.getPixelRatio() - pr) > 0.01) renderer.setPixelRatio(pr)
     if (canvas.width !== Math.round(w * renderer.getPixelRatio()) || canvas.height !== Math.round(h * renderer.getPixelRatio())) renderer.setSize(w, h, false)
     const asp = w / h

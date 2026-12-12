@@ -11,7 +11,9 @@ export class Cloud {
   /** optional per-point tag (kind, pivot x/y/z, phase) for moving parts such as the Ferris wheel */
   T: number[] | null = null; tag: number[] = [0, 0, 0, 0, 0]
   constructor(public rand: () => number, public k = 1) {}
-  pt(p: V3, c: RGB) { this.P.push(p[0], p[1], p[2]); this.C.push(c[0], c[1], c[2]); if (this.T) this.T.push(...this.tag) }
+  /** optional importance: the probability to keep a point at p (phones keep detail where it matters) */
+  keep: ((p: V3) => number) | null = null
+  pt(p: V3, c: RGB) { if (this.keep && this.rand() > this.keep(p)) return; this.P.push(p[0], p[1], p[2]); this.C.push(c[0], c[1], c[2]); if (this.T) this.T.push(...this.tag) }
   /** points on a parallelogram o + u*s + v*t (s, t in 0..1), density per m², keep(s, t) filters, col(s, t) colours */
   quad(o: V3, u: V3, v: V3, dens: number, col: (s: number, t: number) => RGB, keep?: (s: number, t: number) => boolean, jit = 0, n?: V3) {
     const lu = Math.hypot(...u), lv = Math.hypot(...v), N = Math.round(lu * lv * dens * this.k * (0.85 + this.rand() * 0.3))
@@ -44,7 +46,7 @@ export class Cloud {
   }
 }
 
-export interface CloudU { uGain: { value: number }; uScanO: { value: number[] }; uScanR: { value: number }; uVel: { value: number[] }; uFogK: { value: number }; uPx: { value: number } }
+export interface CloudU { uPtK?: { value: number }; uDenseD?: { value: number }; uGain: { value: number }; uScanO: { value: number[] }; uScanR: { value: number }; uVel: { value: number[] }; uFogK: { value: number }; uPx: { value: number } }
 /** the wheel's motion: centre, axis, rim angle, gondola swing amplitude and the loop clock (radians) */
 export interface WheelU { uWC: { value: number[] }; uWAx: { value: number[] }; uTh: { value: number }; uSw: { value: number }; uT: { value: number } }
 
@@ -64,7 +66,7 @@ vec3 wheelMove(vec3 p) {
 const CLOUD_VERT = (streak: boolean, wheel = false, dense = false) => /* glsl */ `
 attribute vec3 col; ${streak ? 'attribute float aEnd;' : ''}
 ${wheel ? WHEEL_GLSL : ''}
-uniform float uGain; uniform vec3 uScanO; uniform float uScanR; uniform vec3 uVel; uniform float uFogK; uniform float uPx;
+uniform float uGain; uniform float uPtK; uniform float uDenseD; uniform vec3 uScanO; uniform float uScanR; uniform vec3 uVel; uniform float uFogK; uniform float uPx;
 uniform vec3 uLP[4]; uniform vec3 uLC[4]; uniform float uLK[4];
 varying vec3 vC;
 void main() {
@@ -77,15 +79,15 @@ void main() {
   vec3 warm = vec3(0.0);
   for (int i = 0; i < 4; i++) { vec3 l = uLP[i] - position; warm += uLC[i] / (1.0 + dot(l, l) * uLK[i]); }
   vC = (col * near * ring + col * warm * 1.6 + warm * 0.03) * exp(-d * uFogK) * uGain ${streak ? '* (1.0 - aEnd * 0.9) * 0.55' : ''};
-  ${dense ? '// dense props: once points shrink to a pixel they pile up, so dim them with the square of the distance\n  vC *= min(1.0, pow(14.0 / d, 2.0));' : ''}
-  gl_PointSize = clamp(16.0 / d, 1.0, 3.2) * uPx;
+  ${dense ? '// dense props: once points shrink to a pixel they pile up, so dim them with the square of the distance\n  vC *= min(1.0, pow(uDenseD / d, 2.0));' : ''}
+  gl_PointSize = clamp(16.0 / d, 1.0, 3.2) * uPx * uPtK;
   gl_Position = projectionMatrix * mv;
 }`
 const CLOUD_FRAG = (streak: boolean) => `varying vec3 vC; void main(){ ${streak ? '' : 'vec2 q = gl_PointCoord - 0.5; float m = smoothstep(0.5, 0.15, length(q));'} gl_FragColor = vec4(vC${streak ? '' : ' * m'}, 1.0); }`
 
 /** the cloud as points (and, optionally, streaks for every `every`-th point), depth-tested against the occluders */
 export function cloudObjects(cl: Cloud, U: KitU, CU: CloudU, streakEvery: number, WU?: WheelU, dense = false): Object3D[] {
-  const uniforms = { ...CU, uLP: U.uLP, uLC: U.uLC, uLK: U.uLK, ...(WU ?? {}) }
+  const uniforms = { uPtK: { value: 1 }, uDenseD: { value: 14 }, ...CU, uLP: U.uLP, uLC: U.uLC, uLK: U.uLK, ...(WU ?? {}) }
   const mat = (streak: boolean) => new ShaderMaterial({ transparent: true, depthWrite: false, depthTest: true, blending: AdditiveBlending, uniforms, vertexShader: CLOUD_VERT(streak, !!WU, dense), fragmentShader: CLOUD_FRAG(streak) })
   const g = new BufferGeometry()
   g.setAttribute('position', new Float32BufferAttribute(cl.P, 3)); g.setAttribute('col', new Float32BufferAttribute(cl.C, 3))
