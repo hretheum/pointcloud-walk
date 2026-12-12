@@ -2,7 +2,7 @@
 // the Polish original) sprout from the soil like climbers. Letters are not written: each word grows from a root in its
 // line of soil, a creeper runs along the baseline and climbs into every glyph, whose outline (marching squares on a
 // rasterized system font) it grows around in both directions; the last letter buds, and at the end the spores lift off. Every loop shows the
-// next fragment; ?text=your words (a slash breaks the line) grows your own.
+// next fragment; ?words=your words (a slash breaks the line) grows your own.
 import type { Object3D } from 'three'
 import type { Knob } from './forms-params'
 import type { Props } from './forms-common'
@@ -167,13 +167,15 @@ function build(st: KitStage, lines: string[], P: Props) {
 export function mountA04(canvas: HTMLCanvasElement, getProps: () => Props, opts: { capture?: boolean } = {}) {
   return mountKit(canvas, getProps, { ...opts, background: 0x030304 }, (st) => {
     const P = getProps()
-    const custom = new URLSearchParams(location.search).get('text')
+    // own words: ?words=… (?text=… still works, except ?text=1, which only opens the description panel)
+    const q = new URLSearchParams(location.search), t0 = q.get('text')
+    const custom = q.get('words') ?? (t0 && t0 !== '1' ? t0 : null)
     const U = st.U
     U.uAmb.value = 0.2
     setLight(U, 0, [0, 1.2, 0.6], [0.8, 0.6, 0.4], 0.6)
     let frag = P.frag - 1, last = -1
     let objs = build(st, custom ? wrap(custom) : POEM[frag], P)
-    caption(custom ? 'Twoje słowa, wyhodowane z grzybni · <span style="opacity:.7">?text=…</span>' : SOURCE)
+    caption(custom ? 'Twoje słowa, wyhodowane z grzybni · <span style="opacity:.7">?words=…</span>' : SOURCE)
     return (phase, p) => {
       // a new fragment of the poem at the start of each loop (the loop ends in the dark, so the swap is invisible)
       if (!custom && p.advance > 0.5 && last >= 0 && phase < last - 0.5) {

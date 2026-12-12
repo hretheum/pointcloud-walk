@@ -19,7 +19,7 @@ export const MYTH = [
   { id: 'a03', file: 'growth-a03-kintsugi', mount: 'mountA03', name: 'Kintsugi miasta', ref: 'https://en.wikipedia.org/wiki/Kintsugi', reduced: 'Wersja mniejsza: sylwetka gmachu jest narysowana regułą (schodkowa wieża z iglicą, hołd dla Pałacu Kultury), bez skanu ani modelu 3D.',
     blurb: 'Schodkowy gmach z iglicą (hołd dla Pałacu Kultury i Nauki) jako czarna bryła z siatką pęknięć. Złota nić wpływa w pęknięcia i skleja gmach światłem jak kintsugi, a na końcu pętli złoto się cofa i zostają rysy.' },
   { id: 'a04', file: 'growth-a04-wiersz', mount: 'mountA04', name: 'Wiersz, który rośnie', ref: 'https://pl.wikipedia.org/wiki/Boles%C5%82aw_Le%C5%9Bmian',
-    blurb: 'Słowa wiersza Leśmiana wyrastają z gleby jak pnącza: litery uformowane z nici grzybni, ostatnia litera kwitnie, na końcu zarodniki unoszą się nad ziemią. Własne słowo: <code>?text=twoje słowo</code> (ukośnik łamie wiersz).' },
+    blurb: 'Słowa wiersza Leśmiana wyrastają z gleby jak pnącza: litery uformowane z nici grzybni, ostatnia litera kwitnie, na końcu zarodniki unoszą się nad ziemią. Własne słowo: <code>?words=twoje słowo</code> (ukośnik łamie wiersz).' },
   { id: 'a05', file: 'growth-a05-haeckel', mount: 'mountA05', name: 'Tablica Haeckla', ref: 'https://en.wikipedia.org/wiki/Kunstformen_der_Natur',
     blurb: 'Plansza w duchu „Kunstformen der Natur”: na kremowym papierze rośnie tuszem forma w symetrii promienistej, z łacińską nazwą wymyślonego gatunku. Co pętlę nowa tablica, nowy gatunek. Forma z własnej reguły, bez kopiowania rycin.' },
   { id: 'a06', file: 'growth-a06-drzewo-swiata', mount: 'mountA06', name: 'Drzewo Świata', ref: 'https://en.wikipedia.org/wiki/World_tree',
@@ -46,6 +46,11 @@ const EXTRA_CSS = `
 .ctl input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 .note{color:#e8d9b0}
 body.bare .ctl{display:none}
+body.notext main{display:none}
+body:not(.notext) main{display:block;max-height:calc(100dvh - 90px);overflow-y:auto}
+#textToggle{position:fixed;z-index:3;top:24px;left:24px;background:rgba(5,5,6,.6);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+body:not(.notext) #textToggle{top:auto;bottom:calc(16px + env(safe-area-inset-bottom));left:auto;right:calc(140px + env(safe-area-inset-right))}
+body.bare #textToggle{display:none}
 @media (max-width:899px){.cap:not(.plate-top):not(.plate-bot){bottom:calc(80px + env(safe-area-inset-bottom))}}
 @media (max-width:899px){body:has(.ctl) .cap:not(.plate-top):not(.plate-bot){bottom:calc(84px + env(safe-area-inset-bottom));text-align:left;left:16px;transform:none;width:calc(100vw - 32px)}.ctl{bottom:calc(16px + env(safe-area-inset-bottom))}}
 .cap.plate-top,.cap.plate-bot{font-size:14px;bottom:auto}
@@ -74,17 +79,21 @@ function page(d) {
 <title>${title}</title>
 <style>${FORMS_CSS}${EXTRA_CSS}</style>
 </head>
-<body class="noknobs">
+<body class="noknobs notext">
 <div id="stage"><div id="frame"></div></div>
 <main>
 <section>
 <h1>${d.id.toUpperCase()} · ${d.name}</h1>
 <p>${d.blurb}</p>
 ${d.reduced ? `<p class="note"><small>${d.reduced}</small></p>` : ''}
-<p><small>Odniesienie: <a href="${d.ref}" target="_blank" rel="noopener">${decodeURIComponent(d.ref.replace(/^https?:\/\//, ''))}</a>. Hołd, nie kopia: wszystko jest kodem, bez plików i bez sieci. <code>?knobs=1</code> otwiera pokrętła, <code>?bare=1</code> sam obraz. <a href="./">Wszystkie kierunki</a>.</small></p>
+<p><small>Odniesienie: <a href="${d.ref}" target="_blank" rel="noopener">${decodeURIComponent(d.ref.replace(/^https?:\/\//, ''))}</a>. Hołd, nie kopia: wszystko jest kodem, bez plików i bez sieci. <code>?knobs=1</code> otwiera pokrętła, <code>?text=1</code> ten opis, <code>?bare=1</code> sam obraz. <a href="./">Wszystkie kierunki</a>.</small></p>
 </section>
 </main>
 <aside id="knobs" aria-label="Pokrętła sceny"><div id="panel"></div></aside>
+<button type="button" id="textToggle" aria-expanded="false">Opis</button>
+<script>
+(function(){var b=document.getElementById('textToggle'),q=new URLSearchParams(location.search);if(q.get('text')==='1')document.body.classList.remove('notext');function s(){var o=!document.body.classList.contains('notext');b.textContent=o?'Zamknij opis':'Opis';b.setAttribute('aria-expanded',String(o))}b.addEventListener('click',function(){document.body.classList.toggle('notext');s()});s()})();
+</script>
 <script>
 ${js}
 </script>

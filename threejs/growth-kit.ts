@@ -466,6 +466,8 @@ export interface KitStage {
   ortho(cx: number, cy: number, hw: number, hh: number): OrthographicCamera
   /** current css size of the canvas */
   size(): { w: number; h: number }
+  /** changes the perspective camera's vertical fov (deg) and minimum horizontal fov */
+  setFov(fov: number, minHFov?: number): void
 }
 
 /** mounts a direction: `setup` builds once and returns update(phase, props), called before each frame */
@@ -485,6 +487,7 @@ export function mountKit(
     persp(fov, hfov) { const cam = new PerspectiveCamera(fov, 9 / 16, 0.05, 400); pc = { cam, fov, hfov }; oc = null; st.camera = cam; U.uPersp.value = 1; return cam },
     ortho(cx, cy, hw, hh) { const cam = new OrthographicCamera(-1, 1, 1, -1, -100, 100); cam.position.set(0, 0, 10); oc = { cam, cx, cy, hw, hh }; pc = null; st.camera = cam; U.uPersp.value = 0; return cam },
     size() { return { w: canvas.clientWidth || 540, h: canvas.clientHeight || 960 } },
+    setFov(fov, hfov) { if (pc) { pc.fov = fov; if (hfov !== undefined) pc.hfov = hfov } },
   }
   const update = setup(st)
   const resize = () => {
