@@ -1,0 +1,14 @@
+// The three places of the GUGiK lab: mood, facade rhythm and the walk (local metres: x east, y north, from the crop
+// centre). Paths follow real streets read off the scan's top view (gugik/tools/gugik_proc.py overview).
+import type { PlaceCfg } from './gugik-place'
+
+export const PLACES: Record<string, PlaceCfg> = {
+  slask: {
+    id: 'slask', name: 'Nikiszowiec, Katowice', label: 'Nikiszowiec w Katowicach jako chmura punktów ze skanu GUGiK',
+    // red brick, warm: arched windows, storeys of about 3.3 m, a high plinth
+    wall: [0.34, 0.13, 0.08], roofC: [0.16, 0.09, 0.07], groundC: [0.13, 0.11, 0.1], vegC: [0.04, 0.09, 0.04], rgbMix: 0.35,
+    storey: 3.3, pitch: 2.9, winW: 1.15, winH: 1.75, sill: 0.95, plinth: 0.9, arch: 0.25,
+    path: [[-95.9, 74.9], [26.5, -93.3], [22.5, -96.3], [-99.9, 71.9]], eye: 3.2, ahead: 30, lean: 0.12, tallEye: 6,
+    credit: 'GUGiK, dane pomiarowe LIDAR 2023 (arkusze 6.129.30.09.3, 6.129.30.14.1)',
+  },
+}
