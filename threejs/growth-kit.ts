@@ -306,7 +306,7 @@ void main() {
   gl_FragColor = vec4(vCol * uLight, a);
 }`
 
-export interface StrandOpts { mode?: 'glow' | 'ink'; lit?: number; fog?: number }
+export interface StrandOpts { mode?: 'glow' | 'ink'; lit?: number; fog?: number; depth?: boolean }
 
 /** the strand mesh of a sketch; `lit` 0 = pure emission colour, 1 = emission plus the four lights */
 export function strandMesh(sk: Sketch, U: KitU, o: StrandOpts = {}) {
@@ -323,7 +323,7 @@ export function strandMesh(sk: Sketch, U: KitU, o: StrandOpts = {}) {
   const ink = o.mode === 'ink'
   const fog = o.fog ? `exp(-vD * ${o.fog.toFixed(4)})` : '1.0'
   const m = new ShaderMaterial({
-    side: DoubleSide, transparent: true, depthWrite: false, depthTest: false, blending: ink ? NormalBlending : AdditiveBlending, uniforms: U,
+    side: DoubleSide, transparent: true, depthWrite: false, depthTest: !!o.depth, blending: ink ? NormalBlending : AdditiveBlending, uniforms: U,
     vertexShader: STRAND_VERT.replace('LIGHTK', (o.lit ?? 1).toFixed(3)),
     fragmentShader: (ink ? STRAND_FRAG_INK : STRAND_FRAG_GLOW).replace('FOG', fog),
   })
@@ -333,7 +333,7 @@ export function strandMesh(sk: Sketch, U: KitU, o: StrandOpts = {}) {
 }
 
 /** dots that bloom when the front reaches them and rise as spores when the network recedes (uLift 0 = they just fade) */
-export function dotPoints(sk: Sketch, U: KitU, o: { mode?: 'glow' | 'ink'; size?: number; lit?: number } = {}) {
+export function dotPoints(sk: Sketch, U: KitU, o: { mode?: 'glow' | 'ink'; size?: number; lit?: number; depth?: boolean; fog?: number } = {}) {
   const g = new BufferGeometry()
   g.setAttribute('position', new Float32BufferAttribute(sk.dP, 3))
   g.setAttribute('g', new Float32BufferAttribute(sk.dG, 1))
@@ -342,7 +342,7 @@ export function dotPoints(sk: Sketch, U: KitU, o: { mode?: 'glow' | 'ink'; size?
   g.setAttribute('rnd', new Float32BufferAttribute(sk.dR, 1))
   const ink = o.mode === 'ink'
   const m = new ShaderMaterial({
-    transparent: true, depthWrite: false, depthTest: false, blending: ink ? NormalBlending : AdditiveBlending, uniforms: U,
+    transparent: true, depthWrite: false, depthTest: !!o.depth, blending: ink ? NormalBlending : AdditiveBlending, uniforms: U,
     vertexShader: `${LIGHTS}
       attribute float g; attribute vec3 col; attribute float sz; attribute float rnd;
       uniform float uFront; uniform float uRetract; uniform float uPx; uniform float uDotK; uniform float uPhase; uniform float uLift; uniform float uPersp;
@@ -353,7 +353,7 @@ export function dotPoints(sk: Sketch, U: KitU, o: { mode?: 'glow' | 'ink'; size?
         vec3 p = position + vec3(sin(rnd * 40.0 + uPhase * 6.2832), 0.0, cos(rnd * 31.0 + uPhase * 6.2832)) * 0.01;
         p += vec3(sin(rnd * 40.0) * 0.3, 0.6 + rnd, cos(rnd * 31.0) * 0.3) * lift * uLift * 0.6;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        vA = bloom * (1.0 - lift);
+        vA = bloom * (1.0 - lift) * exp(mv.z * ${(o.fog ?? 0).toFixed(4)});
         vC = ${(o.lit ?? 0) > 0 ? `col * mix(vec3(1.0), min(pointLight(p), vec3(2.5)), ${(o.lit ?? 0).toFixed(3)})` : 'col'};
         float base = (0.6 + rnd * 0.8) * sz * ${(o.size ?? 3).toFixed(3)} * uPx * uDotK;
         gl_PointSize = vA <= 0.001 ? 0.0 : clamp(base * mix(1.0, 7.0 / max(-mv.z, 0.3), uPersp), 0.8 * uPx, 30.0 * uPx);
@@ -371,14 +371,14 @@ export function dotPoints(sk: Sketch, U: KitU, o: { mode?: 'glow' | 'ink'; size?
 }
 
 /** flat triangles that pop in (scale from their pivot) when the front passes them and fold away when it recedes */
-export function fillMesh(sk: Sketch, U: KitU, o: { mode?: 'add' | 'normal'; pop?: number } = {}) {
+export function fillMesh(sk: Sketch, U: KitU, o: { mode?: 'add' | 'normal'; pop?: number; depth?: boolean } = {}) {
   const g = new BufferGeometry()
   g.setAttribute('position', new Float32BufferAttribute(sk.fP, 3))
   g.setAttribute('g', new Float32BufferAttribute(sk.fG, 1))
   g.setAttribute('col', new Float32BufferAttribute(sk.fC, 4))
   g.setAttribute('piv', new Float32BufferAttribute(sk.fV, 3))
   const m = new ShaderMaterial({
-    transparent: true, depthWrite: false, depthTest: false, side: DoubleSide, blending: o.mode === 'add' ? AdditiveBlending : NormalBlending, uniforms: U,
+    transparent: true, depthWrite: false, depthTest: !!o.depth, side: DoubleSide, blending: o.mode === 'add' ? AdditiveBlending : NormalBlending, uniforms: U,
     vertexShader: `attribute float g; attribute vec4 col; attribute vec3 piv; uniform float uFront; uniform float uRetract; uniform float uFillW; varying vec4 vC;
       void main() {
         float a = g < 0.0 ? 1.0 : clamp((uFront - g) / uFillW, 0.0, 1.0) * clamp((uRetract - g) / uFillW, 0.0, 1.0);
@@ -395,12 +395,12 @@ export function fillMesh(sk: Sketch, U: KitU, o: { mode?: 'add' | 'normal'; pop?
 }
 
 /** a soft round glow sprite (lamp halo, flower light); intensity through the returned uniform */
-export function halo(p: V3, c: RGB, size: number, U: KitU) {
+export function halo(p: V3, c: RGB, size: number, U: KitU, depth = false) {
   const g = new BufferGeometry()
   g.setAttribute('position', new Float32BufferAttribute(p, 3))
   const k = { value: 1 }
   const m = new ShaderMaterial({
-    transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending, uniforms: { uPx: U.uPx, uK: k, uPersp: U.uPersp },
+    transparent: true, depthWrite: false, depthTest: depth, blending: AdditiveBlending, uniforms: { uPx: U.uPx, uK: k, uPersp: U.uPersp },
     vertexShader: `uniform float uPx; uniform float uPersp; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = min(900.0, ${size.toFixed(2)} * uPx * mix(1.0, 7.0 / max(-mv.z, 0.3), uPersp)); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `uniform float uK; void main(){ vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0; if (r > 1.0) discard; float a = (exp(-r * 7.0) * 0.45 + exp(-r * 2.4) * 0.12) * (1.0 - r) * (1.0 - r); gl_FragColor = vec4(vec3(${c.map((x) => x.toFixed(3)).join(',')}) * a * uK, 1.0); }`,
   })
