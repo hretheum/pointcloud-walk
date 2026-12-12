@@ -47,7 +47,10 @@ export function startForm(form: FormId | string, mount: Mount, cfg: { knobs?: Kn
     if (!d) {
       d = el('div')
       const det = el('details', {}, el('summary', { textContent: name }), d)
-      det.open = sections.size === 0
+      const key = 'knobs-open:' + location.pathname + ':' + name
+      const saved = (() => { try { return localStorage.getItem(key) } catch { return null } })()
+      det.open = saved !== null ? saved === '1' : sections.size === 0
+      det.addEventListener('toggle', () => { try { localStorage.setItem(key, det.open ? '1' : '0') } catch { /* private mode */ } })
       panel.append(det)
       sections.set(name, d)
     }

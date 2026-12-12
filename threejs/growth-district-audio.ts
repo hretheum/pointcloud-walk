@@ -7,6 +7,8 @@ export class DistrictAudio {
   ctx: AudioContext
   master: GainNode
   wind: GainNode
+  windBus: GainNode
+  creakBus: GainNode
   windF: BiquadFilterNode
   private acc = 0; private accG = 0; private lastW = 0; private lastS = 0
   constructor() {
@@ -15,6 +17,8 @@ export class DistrictAudio {
     const comp = this.ctx.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 3
     this.master = this.ctx.createGain(); this.master.gain.value = 0.8
     this.master.connect(comp); comp.connect(this.ctx.destination)
+    this.windBus = this.ctx.createGain(); this.windBus.connect(this.master)
+    this.creakBus = this.ctx.createGain(); this.creakBus.connect(this.master)
     // wind: two seconds of looped noise, band-limited, slowly opened and closed by the gusts
     const len = this.ctx.sampleRate * 2, buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = buf.getChannelData(0)
     let b = 0
@@ -22,7 +26,7 @@ export class DistrictAudio {
     const src = this.ctx.createBufferSource(); src.buffer = buf; src.loop = true
     this.windF = this.ctx.createBiquadFilter(); this.windF.type = 'bandpass'; this.windF.frequency.value = 380; this.windF.Q.value = 0.6
     this.wind = this.ctx.createGain(); this.wind.gain.value = 0.0
-    src.connect(this.windF); this.windF.connect(this.wind); this.wind.connect(this.master); src.start()
+    src.connect(this.windF); this.windF.connect(this.wind); this.wind.connect(this.windBus); src.start()
   }
   /** one creak: base pitch (Hz), length (s), loudness 0..1, brightness 0..1 */
   creak(f: number, dur: number, vel: number, bright: number, dest?: AudioNode) {
@@ -45,16 +49,21 @@ export class DistrictAudio {
       const bg = ctx.createGain(); bg.gain.value = g
       shaper.connect(bp); bp.connect(bg); bg.connect(env)
     }
-    env.connect(dest ?? this.master)
+    env.connect(dest ?? this.creakBus)
     o.start(t); lfo.start(t); o.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05)
   }
   /**
    * per frame: w = rim angular speed (rad/s), s = gondola swing speed (rad/s), amp = sway amplitude 0..1 (wind knob),
    * gust 0..1, dt (s), vol 0..1
    */
-  update(w: number, s: number, amp: number, gust: number, dt: number, vol: number) {
+  /** separate volumes: everything, the wind bed, the wheel creaks, the night sounds */
+  mix(master: number, wind: number, creak: number, ambient: number) {
     const t = this.ctx.currentTime
-    this.master.gain.setTargetAtTime(vol, t, 0.1)
+    this.master.gain.setTargetAtTime(master, t, 0.1); this.windBus.gain.setTargetAtTime(wind, t, 0.1); this.creakBus.gain.setTargetAtTime(creak, t, 0.1)
+    this.ensureNight(); (this.ambient as GainNode).gain.setTargetAtTime(ambient, t, 0.1)
+  }
+  update(w: number, s: number, amp: number, gust: number, dt: number) {
+    const t = this.ctx.currentTime
     this.wind.gain.setTargetAtTime((0.02 + 0.06 * gust) * (0.4 + amp), t, 0.4)
     this.windF.frequency.setTargetAtTime(260 + 420 * gust, t, 0.5)
     const aw = Math.abs(w), loud = Math.min(1, aw / 0.05) * Math.min(1, 0.35 + amp * 0.65)
@@ -147,10 +156,9 @@ export class DistrictAudio {
   /** mutation: a low breath-like drone from inside a building, two or three slow breaths */
   breath(p: V3, t: number) { const out = this.place(p, 0.5), n = 2 + Math.floor(Math.random() * 2); for (let k = 0; k < n; k++) { const t0 = t + k * (4 + Math.random()), e = this.env(this.bp(200 + Math.random() * 80, 2.5, out), t0, 1.6, 0.06, 0.4, 2.0); this.noise(t0, 4.2, e); const s = this.env(out, t0, 1.6, 0.012, 0.4, 2.0); this.osc('sine', 52 + Math.random() * 8, t0, 4.2, s) } }
   /** per frame: listener at the camera, then each kind of sound fires at its own sparse random rate */
-  night(dt: number, cam: V3, fwd: V3, vol: number) {
+  night(dt: number, cam: V3, fwd: V3) {
     this.ensureNight()
     const ctx = this.ctx, L = ctx.listener, t = ctx.currentTime
-    ;(this.ambient as GainNode).gain.setTargetAtTime(vol, t, 0.2)
     if (L.positionX) { L.positionX.value = cam[0]; L.positionY.value = cam[1]; L.positionZ.value = cam[2]; L.forwardX.value = fwd[0]; L.forwardY.value = fwd[1]; L.forwardZ.value = fwd[2]; L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0 }
     else (L as unknown as { setPosition(x: number, y: number, z: number): void; setOrientation(a: number, b: number, c: number, d: number, e: number, f: number): void }).setPosition(cam[0], cam[1], cam[2])
     const pick = (k: string): V3 | null => { const a = this.anchors[k]; return a && a.length ? a[Math.floor(Math.random() * a.length)] : null }

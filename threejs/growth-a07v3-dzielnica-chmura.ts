@@ -19,34 +19,46 @@ import { DistrictAudio } from './growth-district-audio'
 import { Flora } from './growth-district-flora'
 
 // old addresses: ?camSpeed=x becomes ?camLaps=round(x), before the knobs are read
-if (typeof location !== 'undefined') { const q = new URLSearchParams(location.search), cs = q.get('camSpeed'); if (cs !== null) { q.delete('camSpeed'); if (!q.has('camLaps')) q.set('camLaps', String(Math.max(0, Math.min(3, Math.round(Number(cs) || 0))))); history.replaceState(null, '', '?' + q.toString()) } }
+if (typeof location !== 'undefined') { const q = new URLSearchParams(location.search), cs = q.get('camSpeed'); if (cs !== null) { q.delete('camSpeed'); if (!q.has('camLaps')) q.set('camLaps', String(Math.max(0, Math.min(3, Math.round(Number(cs) || 0))))) } if (cs !== null) history.replaceState(null, '', '?' + q.toString()) }
 
 export const knobs: Knob[] = [
-  { key: 'loop', label: 'Długość pętli (s)', def: 60, min: 20, max: 160, step: 1 },
-  { key: 'detail', label: 'Jakość: gęstość chmury punktów', def: 1, min: 0.2, max: 2.5, step: 0.05, rebuild: true },
-  { key: 'gain', label: 'Jasność punktów', def: 0.85, min: 0.2, max: 3, step: 0.05 },
-  { key: 'streak', label: 'Smugi ruchu', def: 1, min: 0, max: 3, step: 0.05 },
-  { key: 'scan', label: 'Fala skanu', def: 1, min: 0, max: 2, step: 0.05 },
-  { key: 'light', label: 'Jasność nici (grzybnia, rośliny)', def: 1, min: 0.3, max: 2.5, step: 0.05 },
-  { key: 'veins', label: 'Grzybnia (gęstość)', def: 1, min: 0.3, max: 2.5, step: 0.05, rebuild: true },
-  { key: 'plants', label: 'Rośliny przebijające asfalt', def: 1, min: 0, max: 2.5, step: 0.05, rebuild: true },
-  { key: 'embers', label: 'Tlące się okna', def: 5, min: 0, max: 14, step: 1, rebuild: true },
-  { key: 'smoulder', label: 'Siła tlenia', def: 1, min: 0, max: 3, step: 0.05 },
-  { key: 'mutants', label: 'Mutanci w oknach', def: 12, min: 0, max: 24, step: 1, rebuild: true },
-  { key: 'eyes', label: 'Żar oczu', def: 1, min: 0, max: 3, step: 0.05 },
-  { key: 'height', label: 'Wysokość kamery, poziomy ekran (m)', def: 3.4, min: 1.6, max: 30, step: 0.1 },
-  { key: 'tall', label: 'Wysokość kamery, pionowy ekran (m)', def: 15, min: 3, max: 40, step: 0.5 },
-  { key: 'thick', label: 'Grubość nici', def: 1, min: 0.4, max: 3, step: 0.05 },
-  { key: 'decay', label: 'Rozpad (ślady czasu)', def: 1, min: 0, max: 2, step: 0.05, rebuild: true },
-  { key: 'wind', label: 'Wiatr (kołysanie młyna)', def: 1, min: 0, max: 3, step: 0.05 },
-  { key: 'volume', label: 'Głośność (po włączeniu dźwięku)', def: 0.8, min: 0, max: 1, step: 0.05 },
-  { key: 'ambient', label: 'Nocne odgłosy strefy (głośność)', def: 0.6, min: 0, max: 1.5, step: 0.05 },
-  { key: 'camTilt', label: 'Kamera: pochylenie (°, − w dół, + w górę)', def: 0, min: -30, max: 15, step: 1 },
-  { key: 'camRadius', label: 'Kamera: promień okrążenia (m, 0 = auto)', def: 0, min: 0, max: 80, step: 0.5 },
+  { key: 'loop', label: 'Długość pętli (s)', def: 49, min: 20, max: 160, step: 1 },
   { key: 'camLaps', label: 'Okrążenia kamery na pętlę (0 = stoi)', def: 1, min: 0, max: 3, step: 1 },
-  { key: 'camFov', label: 'Kamera: kąt widzenia (°, 0 = auto)', def: 0, min: 0, max: 110, step: 1 },
+  { key: 'height', label: 'Wysokość kamery, poziomy ekran (m)', def: 14.7, min: 1.6, max: 30, step: 0.1 },
+  { key: 'tall', label: 'Wysokość kamery, pionowy ekran (m)', def: 20, min: 3, max: 40, step: 0.5 },
+  { key: 'camTilt', label: 'Pochylenie kamery (°, − w dół, + w górę)', def: -30, min: -30, max: 15, step: 1 },
+  { key: 'camRadius', label: 'Promień okrążenia (m, 0 = auto)', def: 0, min: 0, max: 80, step: 0.5 },
+  { key: 'camFov', label: 'Kąt widzenia (°, 0 = auto)', def: 0, min: 0, max: 110, step: 1 },
+  { key: 'streak', label: 'Smugi ruchu', def: 0.45, min: 0, max: 3, step: 0.05 },
+  { key: 'scan', label: 'Fala skanu', def: 2, min: 0, max: 2, step: 0.05 },
+  { key: 'gain', label: 'Jasność punktów', def: 0.45, min: 0.2, max: 3, step: 0.05 },
+  { key: 'light', label: 'Jasność nici (grzybnia, rośliny)', def: 2.1, min: 0.3, max: 2.5, step: 0.05 },
+  { key: 'embers', label: 'Tlące się okna', def: 5, min: 0, max: 14, step: 1, rebuild: true },
+  { key: 'smoulder', label: 'Siła tlenia', def: 1.9, min: 0, max: 3, step: 0.05 },
+  { key: 'decay', label: 'Rozpad (ślady czasu)', def: 2, min: 0, max: 2, step: 0.05, rebuild: true },
+  { key: 'wind', label: 'Wiatr: siła (kołysanie młyna)', def: 1.35, min: 0, max: 3, step: 0.05 },
   { key: 'seed', label: 'Ziarno', def: 17, min: 1, max: 99, step: 1, rebuild: true },
+  { key: 'plants', label: 'Rośliny (sukcesja)', def: 2.5, min: 0, max: 2.5, step: 0.05, rebuild: true },
+  { key: 'veins', label: 'Grzybnia (gęstość)', def: 2.5, min: 0.3, max: 2.5, step: 0.05, rebuild: true },
+  { key: 'thick', label: 'Grubość nici', def: 0.4, min: 0.4, max: 3, step: 0.05 },
+  { key: 'mutants', label: 'Mutanci w oknach', def: 12, min: 0, max: 24, step: 1, rebuild: true },
+  { key: 'eyes', label: 'Żar oczu', def: 3, min: 0, max: 3, step: 0.05 },
+  { key: 'volume', label: 'Głośność: wszystko', def: 0.3, min: 0, max: 1, step: 0.05 },
+  { key: 'windVol', label: 'Głośność: szum wiatru', def: 1, min: 0, max: 2, step: 0.05 },
+  { key: 'creakVol', label: 'Głośność: skrzypienie młyna', def: 1, min: 0, max: 2, step: 0.05 },
+  { key: 'ambient', label: 'Głośność: nocne odgłosy strefy', def: 0.85, min: 0, max: 1.5, step: 0.05 },
+  { key: 'detail', label: 'Gęstość chmury punktów (telefon: automatycznie 40 %)', def: 2.5, min: 0.2, max: 2.5, step: 0.05, rebuild: true },
 ]
+/** panel sections (collapsible, the first open) */
+export const groups: Record<string, string> = {
+  loop: 'Pętla i kamera', camLaps: 'Pętla i kamera', height: 'Pętla i kamera', tall: 'Pętla i kamera', camTilt: 'Pętla i kamera', camRadius: 'Pętla i kamera', camFov: 'Pętla i kamera', streak: 'Pętla i kamera', scan: 'Pętla i kamera',
+  gain: 'Światło', light: 'Światło', embers: 'Światło', smoulder: 'Światło',
+  decay: 'Budynki i rozpad', wind: 'Budynki i rozpad', seed: 'Budynki i rozpad',
+  plants: 'Roślinność i grzybnia', veins: 'Roślinność i grzybnia', thick: 'Roślinność i grzybnia',
+  mutants: 'Mutanci', eyes: 'Mutanci',
+  volume: 'Dźwięk', windVol: 'Dźwięk', creakVol: 'Dźwięk', ambient: 'Dźwięk',
+  detail: 'Jakość',
+}
 
 const RING = 38, ROAD_IN = 33, ROAD_OUT = 43
 const MOON: V3 = [-0.45, 0.75, 0.48]
@@ -644,7 +656,8 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
         const dt = dtN
         const w = (theta(phase + dph, p.wind) - th) / (dph * loopS)
         const sw = WU.uSw.value * (3 * Math.cos(phase * TAU * 3) + 0.45 * 7 * Math.cos(phase * TAU * 7)) * TAU / loopS
-        if (dt < 0.5) audio.update(w, sw, Math.min(1, p.wind / 1.5), gust(phase), dt, p.volume)
+        audio.mix(p.volume, p.windVol, p.creakVol, p.ambient)
+        if (dt < 0.5) audio.update(w, sw, Math.min(1, p.wind / 1.5), gust(phase), dt)
       }
       lastPh = phase
       // the walk round the ring; portrait screens rise and look across the park, so the district reads in layers
@@ -661,7 +674,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       const dx = tg[0] - pos[0], dy = tg[1] - pos[1], dz = tg[2] - pos[2], hz = Math.hypot(dx, dz)
       const pitch = Math.max(-1.35, Math.min(1.35, Math.atan2(dy, hz) + (p.camTilt * Math.PI) / 180))
       cam.lookAt(pos[0] + (dx / hz) * Math.cos(pitch) * 20, pos[1] + Math.sin(pitch) * 20, pos[2] + (dz / hz) * Math.cos(pitch) * 20)
-      if (audio && soundOn) audio.night(Math.min(0.5, dtN), pos, [dx / hz * Math.cos(pitch), Math.sin(pitch), dz / hz * Math.cos(pitch)], p.ambient * p.volume)
+      if (audio && soundOn) audio.night(Math.min(0.5, dtN), pos, [dx / hz * Math.cos(pitch), Math.sin(pitch), dz / hz * Math.cos(pitch)])
       // the scan: a ring sweeping out from the walker four times a loop; streaks trail along the walk
       CU.uGain.value = p.gain; CU.uScanO.value = [pos[0], 0, pos[2]]; CU.uScanR.value = ((phase * 4) % 1) * 70 * (p.scan > 0 ? 1 : 0) + (p.scan > 0 ? 0 : 1e4)
       CU.uVel.value = [tan[0] * p.streak * 0.6, 0, tan[2] * p.streak * 0.6]

@@ -28,7 +28,7 @@ export const MYTH = [
     blurb: 'Opuszczony blok z wielkiej płyty nocą. Grzybnia schodzi z dachu i wychodzi z piwnicy, a gdzie dotrze, zapala światło w mieszkaniu, okno po oknie, aż fasada świeci jak za życia. Obok rude, martwe drzewa.' },
   { id: 'a07-v2', file: 'growth-a07v2-dzielnica', mount: 'mountA07v2', name: 'Prypeć zarasta, wersja 2: dzielnica', ref: 'https://en.wikipedia.org/wiki/Pripyat',
     blurb: 'Cała opuszczona dzielnica w 3D, cienką kreską: obwodnica z martwymi latarniami i porzuconymi autami, park z zatrzymanym diabelskim młynem (własny projekt), bloki i punktowce dookoła. Kamera okrąża dzielnicę, bliższe i dalsze rzeczy przesuwają się względem siebie. Ciemność przeważa: tli się tylko kilka okien i jedna latarnia. W niektórych ciemnych oknach na chwilę pojawia się ledwie zarysowana sylwetka mutanta z żarzącymi się oczami. Grzybnia zarasta ziemię, fasady i młyn.' },
-  { id: 'a07-v3', file: 'growth-a07v3-dzielnica-chmura', mount: 'mountA07v3', name: 'Prypeć zarasta, wersja 3: dzielnica jako skan', ref: 'https://en.wikipedia.org/wiki/Pripyat',
+  { id: 'a07-v3', file: 'growth-a07v3-dzielnica-chmura', mount: 'mountA07v3', groups: true, name: 'Prypeć zarasta, wersja 3: dzielnica jako skan', ref: 'https://en.wikipedia.org/wiki/Pripyat',
     blurb: 'Dzielnica z wersji 2 jako chmura punktów w języku Parku (punkty na prawdziwych powierzchniach, pierścienie skanu i cienie skanu, fala skanu od kamery, smugi ruchu) i z dużo większą liczbą detali w duchu sowieckiego modernizmu, własnego projektu: fugi płyt, ramy i szprosy okien, wybite szyby, balkony z balustradami i gratami, daszki wejść, pasy luksferów klatek, litery na dachach, anteny, klimatyzatory, rynny, odpadający tynk, zbrojenie w wyrwach, płyty na ziemi; latarnie, ławki, betonowy przystanek, kioski, diabelski młyn i autodrom. Grzybnia i rośliny przebijające asfalt to świecące nici na wierzchu. Tli się kilka okien, w ciemnych oknach pojawiają się mutanci. Na telefonie w pionie kamera idzie wyżej i patrzy przez park.' },
   { id: 'a08', file: 'growth-a08-dwie-sieci', mount: 'mountA08', name: 'Dwie sieci', ref: 'https://en.wikipedia.org/wiki/Mycorrhizal_network',
     blurb: 'Dwie latarnie na końcach alei, złota i turkusowa. Każda wypuszcza swoją grzybnię; sieci szukają się, omijają kamienie, jedna chwilę się waha, a w miejscu spotkania wyrasta wspólny kwiat. <code>?meet=0</code> to wariant, w którym mijają się o włos.' },
@@ -51,6 +51,8 @@ body:not(.notext) main{display:block;max-height:calc(100dvh - 90px);overflow-y:a
 #textToggle{position:fixed;z-index:3;top:24px;left:24px;background:rgba(5,5,6,.6);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 body:not(.notext) #textToggle{top:auto;bottom:calc(16px + env(safe-area-inset-bottom));left:auto;right:calc(140px + env(safe-area-inset-right))}
 body.bare #textToggle{display:none}
+#panel summary{color:#e9c46a;border-left:3px solid #e9c46a;padding-left:10px;margin-left:-2px}
+#panel details[open]>summary{margin-bottom:6px}
 @media (max-width:899px){.cap:not(.plate-top):not(.plate-bot){bottom:calc(80px + env(safe-area-inset-bottom))}}
 @media (max-width:899px){body:has(.ctl) .cap:not(.plate-top):not(.plate-bot){bottom:calc(84px + env(safe-area-inset-bottom));text-align:left;left:16px;transform:none;width:calc(100vw - 32px)}.ctl{bottom:calc(16px + env(safe-area-inset-bottom))}}
 .cap.plate-top,.cap.plate-bot{font-size:14px;bottom:auto}
