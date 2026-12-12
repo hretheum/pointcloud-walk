@@ -13,10 +13,11 @@ import { BoxGeometry, Mesh, MeshBasicMaterial, CircleGeometry, type Object3D } f
 import type { Knob } from './forms-params'
 import type { Props } from './forms-common'
 import { mountKit, Sketch, colonize, cords, hyphae, smoothTree, meander, smoothstep, strandMesh, fillMesh, dotPoints, halo, backdrop, storyAt, setLight, drawMask, maskAt, makeRand, vnoise, TAU, type Node, type V3, type RGB, type KitU } from './growth-kit'
-import { Cloud, cloudObjects, mutants, type CloudU, type WheelU, type WinRef } from './growth-district'
+import { Cloud, cloudObjects, type CloudU, type WheelU, type WinRef } from './growth-district'
 import { car } from './growth-district-car'
 import { districtAudio, rms, type DistrictAudio } from './growth-district-audio'
 import { Flora } from './growth-district-flora'
+import { districtMutants, type Spot } from './growth-district-mutants'
 
 // old addresses: ?camSpeed=x becomes ?camLaps=round(x), before the knobs are read
 if (typeof location !== 'undefined') { const q = new URLSearchParams(location.search), cs = q.get('camSpeed'); if (cs !== null) { q.delete('camSpeed'); if (!q.has('camLaps')) q.set('camLaps', String(Math.max(0, Math.min(3, Math.round(Number(cs) || 0))))) } let old = false; for (const k of ['volume', 'windVol', 'master']) if (q.has(k)) { q.delete(k); old = true } if (cs !== null || old) history.replaceState(null, '', '?' + q.toString()) }
@@ -43,7 +44,7 @@ export const knobs: Knob[] = [
   { key: 'plants', label: 'Rośliny (sukcesja)', def: 2.5, min: 0, max: 2.5, step: 0.05, rebuild: true },
   { key: 'veins', label: 'Grzybnia (gęstość)', def: 2.5, min: 0.3, max: 2.5, step: 0.05, rebuild: true },
   { key: 'thick', label: 'Grubość nici', def: 0.4, min: 0.4, max: 3, step: 0.05 },
-  { key: 'mutants', label: 'Mutanci w oknach', def: 12, min: 0, max: 24, step: 1, rebuild: true },
+  { key: 'mutants', label: 'Mutanci: obecność i częstość (0 = brak)', def: 1, min: 0, max: 3, step: 0.1 },
   { key: 'eyes', label: 'Żar oczu', def: 3, min: 0, max: 3, step: 0.05 },
   { key: 'creakVol', label: 'Głośność: skrzypienie młyna', def: 0.3, min: 0, max: 2, step: 0.05 },
   { key: 'ambient', label: 'Głośność: tło (wiatr, zwierzęta, mutacje)', def: 0.3, min: 0, max: 1.5, step: 0.05 },
@@ -95,6 +96,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     const DB = P.decay
     const flora = new Flora(plants, rand)
     const pcl = new Cloud(rand, cl.k) // dense props, dimmed with distance (cars, shelters, kiosks, signs, letters, kerbs, the pavilion)
+    const balcSpots: Spot[] = []
     const faces: Face[] = [], wins: Win[] = [], blocks: { C: V3; X: V3; Z: V3; W: number; D: number; near: boolean }[] = []
     // rooftop letters: our own words rasterized into a dot grid
     // rooftop signs: generic period slogans and shop names in Russian, set in a condensed grotesque (a system sans with
@@ -220,6 +222,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
             }
             // at night: only the top lip catches a faint cool moon rim; the edge facing the camera, the underside and the
             // railing are in shadow (and sampled sparsely, so the edges do not pile up points)
+            if (near) balcSpots.push({ c: at(f, uc, y0 + 0.02, 0), u: f.u, n: f.n, hw: 1, hh: 1, kind: 1 })
             cl.quad(at(f, a0, y0, 0), sc(f.u, cw * 0.94), sc(f.n, dB), 45, () => [slab[0] * 0.32, slab[1] * 0.34, slab[2] * 0.4])
             cl.quad(at(f, a0, y0 - 0.15, dB), sc(f.u, cw * 0.94), [0, 0.15, 0], 45, () => sc(slab, 0.16) as RGB)
             // railing: corrugated panel (vertical ribs), top rail, side bars
@@ -598,7 +601,11 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       lights.push(w.at(w.uc, w.vc, 1.0))
     }
     const lampEmber = lampPos[Math.floor(rand() * lampPos.length)]
-    const M = mutants(frontW.filter((w) => !lit.includes(w) && w.vc > 2), P.mutants, U, rand)
+    // mutants appear where the camera looks: dark windows of the near blocks, sometimes a balcony, one far down the street
+    const winSpots: Spot[] = frontW.filter((w) => !lit.includes(w) && w.vc > 2 && w.face.near).map((w) => ({ c: w.at(w.uc, w.vc, 0), u: w.face.u, n: w.face.n, hw: w.w / 2, hh: w.h / 2, kind: 0 as const }))
+    const M = districtMutants([...winSpots, ...balcSpots.filter(() => rand() < 0.5)], rand, U.uPx)
+    let streetSp: Spot[] = []
+    ;(window as unknown as { __mutants: unknown }).__mutants = M.state
     // ---- assemble
     U.uAmb.value = 0.1
     U.uFillW.value = 0.05
@@ -636,7 +643,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       buildings: blocks.filter((b) => b.near).map((b) => [b.C[0], 6 + rand() * 10, b.C[2]] as V3),
     }
     if (audio) audio.setAnchors(anchors)
-    const carCam = Number(new URLSearchParams(location.search).get('carcam') ?? -1), signCam = Number(new URLSearchParams(location.search).get('signcam') ?? -1)
+    const carCam = Number(new URLSearchParams(location.search).get('carcam') ?? -1), signCam = Number(new URLSearchParams(location.search).get('signcam') ?? -1), mutCam = Number(new URLSearchParams(location.search).get('mutcam') ?? -1)
     const lampH = halo(lampEmber, [1, 0.5, 0.2], 60, U, true)
     objs.push(
       ...cloudObjects(cl, U, CU, small ? 0 : 2), ...cloudObjects(wcl, U, CU, 0, WU), ...cloudObjects(pcl, U, CU, small ? 0 : 3, undefined, true),
@@ -654,7 +661,6 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       lights.slice(0, 3).forEach((q, i) => setLight(U, i, q, [0.9 * p.smoulder * br(i), 0.35 * p.smoulder * br(i), 0.12 * p.smoulder * br(i)], 0.35))
       setLight(U, 3, lampEmber, [0.6 * p.smoulder * br(5), 0.28 * p.smoulder * br(5), 0.1 * p.smoulder * br(5)], 0.3)
       lampH.k.value = 0.5 * p.smoulder * br(5)
-      M.update(phase, p.light, p.eyes)
       const th = theta(phase, p.wind), dph = 0.002
       WU.uTh.value = th; WU.uSw.value = 0.09 * p.wind * (0.6 + 0.4 * gust(phase)); WU.uT.value = phase * TAU
       const loopS = p.loop || 60, dtN = Math.max(0.001, (((phase - lastPh) % 1 + 1) % 1) * loopS)
@@ -675,12 +681,18 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       const tan: V3 = [-Math.sin(a), 0, Math.cos(a)], inw: V3 = [-Math.cos(a), 0, -Math.sin(a)]
       cam.position.set(...pos)
       if (carCam >= 0 && carCams[carCam]) { const cc = carCams[carCam]; cam.position.set(...cc.pos); cam.lookAt(...cc.at); return }
+      if (mutCam >= 0) { const sp = mutCam < 100 ? winSpots[Math.floor(mutCam * 37) % winSpots.length] : balcSpots[mutCam % balcSpots.length]; M.force(sp); const d = Number(new URLSearchParams(location.search).get('mutd') ?? 14); cam.position.set(sp.c[0] + sp.n[0] * d, sp.c[1] + 1, sp.c[2] + sp.n[2] * d); cam.lookAt(sp.c[0], sp.c[1] + 0.3, sp.c[2]); cam.updateMatrixWorld(); M.update(0.02, cam, 1, p.eyes, () => []); return }
       if (signCam >= 0 && signCams[signCam]) { const cc = signCams[signCam]; cam.position.set(...cc.pos); cam.lookAt(...cc.at); return }
       const tg: V3 = portrait ? [pos[0] + (tan[0] * 0.3 + inw[0] * 0.95) * 30, H * 0.92, pos[2] + (tan[2] * 0.3 + inw[2] * 0.95) * 30] : [pos[0] + (tan[0] * 0.62 + inw[0] * 0.78) * 20, H + 5.5, pos[2] + (tan[2] * 0.62 + inw[2] * 0.78) * 20]
       // tilt: the default pitch plus the knob, clamped so the horizon never flips
       const dx = tg[0] - pos[0], dy = tg[1] - pos[1], dz = tg[2] - pos[2], hz = Math.hypot(dx, dz)
       const pitch = Math.max(-1.35, Math.min(1.35, Math.atan2(dy, hz) + (p.camTilt * Math.PI) / 180))
       cam.lookAt(pos[0] + (dx / hz) * Math.cos(pitch) * 20, pos[1] + Math.sin(pitch) * 20, pos[2] + (dz / hz) * Math.cos(pitch) * 20)
+      // the street figure stands on the ring road well ahead of the walker, facing it
+      streetSp = []
+      for (let k = 0; k < 12; k++) { const ah = a + 0.7 + k * 0.08, R2 = k % 2 ? RING - 1.5 : RING + 2.5, c: V3 = [Math.cos(ah) * R2, 0, Math.sin(ah) * R2], nx = pos[0] - c[0], nz = pos[2] - c[2], nl = Math.hypot(nx, nz) || 1; streetSp.push({ c, u: [-nz / nl, 0, nx / nl], n: [nx / nl, 0, nz / nl], hw: 1, hh: 1, kind: 2 }) }
+      cam.updateMatrixWorld()
+      M.update(Math.min(0.5, dtN), cam, p.mutants, p.eyes, () => streetSp)
       if (audio && soundOn) audio.night(Math.min(0.5, dtN), pos, [dx / hz * Math.cos(pitch), Math.sin(pitch), dz / hz * Math.cos(pitch)])
       // the scan: a ring sweeping out from the walker four times a loop; streaks trail along the walk
       CU.uGain.value = p.gain; CU.uScanO.value = [pos[0], 0, pos[2]]; CU.uScanR.value = ((phase * 4) % 1) * 70 * (p.scan > 0 ? 1 : 0) + (p.scan > 0 ? 0 : 1e4)
