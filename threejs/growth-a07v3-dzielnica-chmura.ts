@@ -18,8 +18,11 @@ import { car } from './growth-district-car'
 import { DistrictAudio } from './growth-district-audio'
 import { Flora } from './growth-district-flora'
 
+// old addresses: ?camSpeed=x becomes ?camLaps=round(x), before the knobs are read
+if (typeof location !== 'undefined') { const q = new URLSearchParams(location.search), cs = q.get('camSpeed'); if (cs !== null) { q.delete('camSpeed'); if (!q.has('camLaps')) q.set('camLaps', String(Math.max(0, Math.min(3, Math.round(Number(cs) || 0))))); history.replaceState(null, '', '?' + q.toString()) } }
+
 export const knobs: Knob[] = [
-  { key: 'loop', label: 'Okrążenie dzielnicy (s)', def: 60, min: 20, max: 160, step: 1 },
+  { key: 'loop', label: 'Długość pętli (s)', def: 60, min: 20, max: 160, step: 1 },
   { key: 'detail', label: 'Jakość: gęstość chmury punktów', def: 1, min: 0.2, max: 2.5, step: 0.05, rebuild: true },
   { key: 'gain', label: 'Jasność punktów', def: 0.85, min: 0.2, max: 3, step: 0.05 },
   { key: 'streak', label: 'Smugi ruchu', def: 1, min: 0, max: 3, step: 0.05 },
@@ -40,7 +43,7 @@ export const knobs: Knob[] = [
   { key: 'ambient', label: 'Nocne odgłosy strefy (głośność)', def: 0.6, min: 0, max: 1.5, step: 0.05 },
   { key: 'camTilt', label: 'Kamera: pochylenie (°, − w dół, + w górę)', def: 0, min: -30, max: 15, step: 1 },
   { key: 'camRadius', label: 'Kamera: promień okrążenia (m, 0 = auto)', def: 0, min: 0, max: 80, step: 0.5 },
-  { key: 'camSpeed', label: 'Kamera: okrążenia na pętlę (0 = stoi)', def: 1, min: 0, max: 3, step: 0.05 },
+  { key: 'camLaps', label: 'Okrążenia kamery na pętlę (0 = stoi)', def: 1, min: 0, max: 3, step: 1 },
   { key: 'camFov', label: 'Kamera: kąt widzenia (°, 0 = auto)', def: 0, min: 0, max: 110, step: 1 },
   { key: 'seed', label: 'Ziarno', def: 17, min: 1, max: 99, step: 1, rebuild: true },
 ]
@@ -646,7 +649,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       lastPh = phase
       // the walk round the ring; portrait screens rise and look across the park, so the district reads in layers
       const { w, h } = st.size(), portrait = h > w * 1.15
-      const a = phase * TAU * p.camSpeed, R = p.camRadius > 0 ? p.camRadius : portrait ? RING + 5 : RING + 1.5, H = portrait ? p.tall : p.height
+      const a = phase * TAU * Math.round(p.camLaps), R = p.camRadius > 0 ? p.camRadius : portrait ? RING + 5 : RING + 1.5, H = portrait ? p.tall : p.height
       st.setFov(p.camFov > 0 ? p.camFov : 60, p.camFov > 0 ? Math.min(p.camFov, 44) : 44)
       const pos: V3 = [Math.cos(a) * R, H + 0.04 * Math.sin(phase * TAU * 30), Math.sin(a) * R]
       const tan: V3 = [-Math.sin(a), 0, Math.cos(a)], inw: V3 = [-Math.cos(a), 0, -Math.sin(a)]
