@@ -717,6 +717,10 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
         if (dt < 0.5) audio.update(w, sw, Math.min(1, p.wind / 1.5), gust(phase), dt)
       }
       lastPh = phase
+      // capture only: an outside driver (the 360 video in zone-lab) may take over the camera, the mutants, the scan and the
+      // sound; it gets the scene's parts and returns true when it has placed everything for this frame
+      const ext = (window as unknown as { __a07v3ext?: (x: object) => boolean }).__a07v3ext
+      if (opts.capture && ext && ext({ phase, p, dt: dtN, cam, st, U, CU, PR, M, winSpots, balcSpots, anchors, signCams, carCams, lampPos, WC, objs, theta, gust })) return
       // the walk round the ring; portrait screens rise and look across the park, so the district reads in layers
       const { w, h } = st.size(), portrait = h > w * 1.15
       const a = phase * TAU * Math.round(p.camLaps), R = p.camRadius > 0 ? p.camRadius : portrait ? (PR.near ? RING - 1 : RING + 5) : RING + 1.5, H = portrait ? (PR.near ? p.tall * 0.45 : p.tall) : p.height
