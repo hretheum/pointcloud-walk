@@ -61,6 +61,12 @@ body:not(.notext) main{display:block;max-height:calc(100dvh - 90px);overflow-y:a
 #textToggle{position:fixed;z-index:3;top:24px;left:24px;background:rgba(5,5,6,.6);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 body:not(.notext) #textToggle{top:auto;bottom:calc(16px + env(safe-area-inset-bottom));left:auto;right:calc(140px + env(safe-area-inset-right))}
 body.bare #textToggle{display:none}
+#fsToggle{position:fixed;z-index:3;top:calc(16px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);min-height:40px;padding:0 12px;font-size:13px;background:rgba(5,5,6,.5);opacity:.7;display:none}
+@media (pointer:coarse){#fsToggle{display:inline-flex;align-items:center}}
+body.fs main,body.fs #textToggle,body.fs .ctl,body.fs #knobsToggle{display:none!important}
+body.fs.noknobs #knobs{display:none}
+body.fs #fsToggle{opacity:.25}
+body.bare #fsToggle{display:none}
 #panel summary{color:#e9c46a;border-left:3px solid #e9c46a;padding-left:10px;margin-left:-2px}
 #panel details[open]>summary{margin-bottom:6px}
 @media (max-width:899px){.cap:not(.plate-top):not(.plate-bot){bottom:calc(80px + env(safe-area-inset-bottom))}}
@@ -75,11 +81,34 @@ body.bare #textToggle{display:none}
 <h1>A10 · Sylwetka z nici</h1>
 <p>Ciemna sylwetka w pustce. Grzybnia wychodzi z latarni u stóp i wypełnia ją od nóg do głowy jak drzewa neuronów z rysunków Cajala, a na końcu zapalają się oczy. Można wgrać własne zdjęcie; nie opuszcza przeglądarki.</p>
 <p class="note"><small>Wersja mniejsza: wbudowana sylwetka albo wgrane zdjęcie (przetwarzane tylko w przeglądarce), bez kamery na żywo i bez wykrywania twarzy.</small></p>
-<p><small>Odniesienie: <a href="https://en.wikipedia.org/wiki/Santiago_Ram%C3%B3n_y_Cajal" target="_blank" rel="noopener">en.wikipedia.org/wiki/Santiago_Ramón_y_Cajal</a>. Hołd, nie kopia: wszystko jest kodem, bez plików i bez sieci. <code>?knobs=1</code> otwiera pokrętła, <code>?text=1</code> ten opis, <code>?bare=1</code> sam obraz. <a href="./">Wszystkie kierunki</a>.</small></p>
+<p><small>Odniesienie: <a href="https://en.wikipedia.org/wiki/Santiago_Ram%C3%B3n_y_Cajal" target="_blank" rel="noopener">en.wikipedia.org/wiki/Santiago_Ramón_y_Cajal</a>. Hołd, nie kopia: wszystko jest kodem, bez plików i bez sieci. <code>?knobs=1</code> otwiera pokrętła (klawisz K), <code>?text=1</code> ten opis, <code>?bare=1</code> sam obraz, klawisz F pełny ekran (Esc wychodzi). <a href="./">Wszystkie kierunki</a>.</small></p>
 </section>
 </main>
 <aside id="knobs" aria-label="Pokrętła sceny"><div id="panel"></div></aside>
 <button type="button" id="textToggle" aria-expanded="false">Opis</button>
+<button type="button" id="fsToggle" aria-label="Pełny ekran">⛶ Pełny ekran</button>
+<script>
+// fullscreen: F toggles (not while typing), Esc leaves (the browser's own), K shows or hides the knobs; on phones a
+// button; where the Fullscreen API is missing (iPhone Safari) the same button only hides the interface
+(function(){
+  var d=document,b=d.body,btn=d.getElementById('fsToggle'),el=d.documentElement
+  var can=!!(el.requestFullscreen||el.webkitRequestFullscreen)
+  var cur=function(){return d.fullscreenElement||d.webkitFullscreenElement}
+  var sync=function(){var on=!!cur()||b.classList.contains('fsfake');b.classList.toggle('fs',on);btn.textContent=on?'✕ Zamknij pełny ekran':'⛶ Pełny ekran'}
+  var toggle=function(){
+    if(!can){b.classList.toggle('fsfake');sync();return}
+    if(cur()){(d.exitFullscreen||d.webkitExitFullscreen).call(d)}else{var r=(el.requestFullscreen||el.webkitRequestFullscreen).call(el);if(r&&r.catch)r.catch(function(){b.classList.toggle('fsfake');sync()})}
+  }
+  d.addEventListener('fullscreenchange',sync);d.addEventListener('webkitfullscreenchange',sync)
+  btn.addEventListener('click',toggle)
+  d.addEventListener('keydown',function(e){
+    var t=e.target,tag=t&&t.tagName;if(e.metaKey||e.ctrlKey||e.altKey||(t&&(t.isContentEditable||tag==='INPUT'&&t.type!=='range'||tag==='TEXTAREA'||tag==='SELECT')))return
+    if(e.key==='f'||e.key==='F'){e.preventDefault();toggle()}
+    else if(e.key==='k'||e.key==='K'){b.classList.toggle('noknobs');var k=d.getElementById('knobsToggle');if(k){k.textContent=b.classList.contains('noknobs')?'Pokrętła':'Zamknij';k.setAttribute('aria-expanded',String(!b.classList.contains('noknobs')))}}
+    else if(e.key==='Escape'&&b.classList.contains('fsfake')){b.classList.remove('fsfake');sync()}
+  })
+})();
+</script>
 <script>
 (function(){var b=document.getElementById('textToggle'),q=new URLSearchParams(location.search);if(q.get('text')==='1')document.body.classList.remove('notext');function s(){var o=!document.body.classList.contains('notext');b.textContent=o?'Zamknij opis':'Opis';b.setAttribute('aria-expanded',String(o))}b.addEventListener('click',function(){document.body.classList.toggle('notext');s()});s()})();
 </script>
