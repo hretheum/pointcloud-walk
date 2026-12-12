@@ -1,0 +1,123 @@
+// The walk of a GUGiK place: a random walk on the OpenStreetMap street graph (ODbL), endless, seeded (?route=).
+// At each intersection it picks the next street at random (never back the way it came, recent streets less likely,
+// `wander` trades exploring against coming back to the place's main square); corners are rounded (Catmull-Rom over
+// the resampled line, radius from `turnRate`) and the walk slows a little in them. It never turns round on screen:
+// at a dead end or the edge of the data it cuts on motion (one frame) to the camera already travelling back into
+// the area, at the same speed; the cut is flagged so the page can flash the scan if `cutStyle` asks for it.
+
+export interface StreetEdge { a: number; b: number; pts: [number, number][]; hw: string; surface: string; width: number; name?: string }
+export interface Streets { nodes: [number, number][]; edges: StreetEdge[]; source: string }
+
+const DRIVE = new Set(['primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street', 'service', 'pedestrian'])
+
+/** mulberry32 */
+export function seeded(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
+
+export interface Route {
+  /** samples every ~1 m: x, y (local metres), time (s, cumulative), cut (1 where a new leg starts after a cut) */
+  x: Float32Array; y: Float32Array; t: Float32Array; cut: Uint8Array; n: number; T: number
+  /** position, heading and whether a cut happened since time t0 */
+  at(time: number): { x: number; y: number; dx: number; dy: number; i: number }
+  ahead(i: number, m: number): [number, number]
+  cutBetween(t0: number, t1: number): boolean
+}
+
+export function buildRoute(S: Streets, o: { seed: number; speed: number; turnRate: number; wander: number; square: [number, number]; lenM?: number; inside: (x: number, y: number) => boolean }): Route {
+  const rand = seeded(o.seed)
+  // the drivable graph: adjacency from the route-eligible edges
+  const E = S.edges.filter((e) => DRIVE.has(e.hw) && e.pts.length >= 2 && e.pts.some(([x, y]) => o.inside(x, y)))
+  const adj = new Map<number, number[]>()
+  E.forEach((e, i) => { for (const v of [e.a, e.b]) (adj.get(v) ?? adj.set(v, []).get(v)!).push(i) })
+  // keep the largest connected part
+  const comp = new Map<number, number>(); let best = -1, bestN = 0
+  for (const v of adj.keys()) if (!comp.has(v)) { const st = [v]; comp.set(v, v); let n = 0; while (st.length) { const u = st.pop()!; n++; for (const ei of adj.get(u)!) { const w = E[ei].a === u ? E[ei].b : E[ei].a; if (!comp.has(w)) { comp.set(w, v); st.push(w) } } } if (n > bestN) { bestN = n; best = v } }
+  const ok = (ei: number) => comp.get(E[ei].a) === best
+  const dSq = (v: number) => Math.hypot(S.nodes[v][0] - o.square[0], S.nodes[v][1] - o.square[1])
+  // legs: sequences of points between cuts
+  const legs: [number, number][][] = []
+  let leg: [number, number][] = []
+  const recent: number[] = []
+  // start on a random edge near-ish the square
+  const starts = E.map((_, i) => i).filter(ok)
+  let ei = starts[Math.floor(rand() * starts.length)], from = rand() < 0.5 ? E[ei].a : E[ei].b
+  let total = 0
+  const lenM = o.lenM ?? 24000
+  const push = (pts: [number, number][]) => { for (const p of pts) { const q = leg[leg.length - 1]; if (q && Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.05) continue; if (q) total += Math.hypot(p[0] - q[0], p[1] - q[1]); leg.push(p) } }
+  let guard = 0
+  while (total < lenM && guard++ < 20000) {
+    const e = E[ei], fwd = e.a === from, pts = fwd ? e.pts : [...e.pts].reverse(), to = fwd ? e.b : e.a
+    push(pts)
+    recent.push(ei); if (recent.length > 10) recent.shift()
+    const out = (adj.get(to) ?? []).filter((k) => k !== ei && ok(k))
+    const end = pts[pts.length - 1]
+    if (!out.length || !o.inside(end[0], end[1])) {
+      // dead end or the data edge: cut 12 m before the end to the camera already going back along the same street
+      let cutAt = leg.length - 1, back = 0
+      while (cutAt > 1 && back < 12) { back += Math.hypot(leg[cutAt][0] - leg[cutAt - 1][0], leg[cutAt][1] - leg[cutAt - 1][1]); cutAt-- }
+      const kept = leg.slice(0, cutAt + 1)
+      if (kept.length >= 2) legs.push(kept)
+      // the new leg starts at the same place travelling the opposite way (the reverse of the street just walked)
+      leg = [leg[cutAt]]
+      from = to; const rev = [...pts].reverse()
+      // walk back along this edge from the cut point
+      const startIdx = rev.findIndex((p) => Math.hypot(p[0] - leg[0][0], p[1] - leg[0][1]) < 14)
+      push(rev.slice(Math.max(1, startIdx)))
+      const out2 = (adj.get(fwd ? e.a : e.b) ?? []).filter((k) => k !== ei && ok(k))
+      from = fwd ? e.a : e.b
+      if (!out2.length) { ei = starts[Math.floor(rand() * starts.length)]; from = E[ei].a; legs.push(leg); leg = []; continue }
+      ei = out2[Math.floor(rand() * out2.length)]
+      continue
+    }
+    // choose: recency penalty, wander (0 = drawn back to the square, 1 = drawn away to explore), a little noise
+    const w = out.map((k) => {
+      const nb = E[k].a === to ? E[k].b : E[k].a, dd = (dSq(nb) - dSq(to)) / 60
+      const r = recent.lastIndexOf(k), rec = r < 0 ? 1 : 0.12 + 0.08 * (recent.length - r)
+      return rec * Math.exp(dd * (o.wander - 0.5) * 3) * (0.6 + rand() * 0.8)
+    })
+    let sum = w.reduce((p, q) => p + q, 0), r = rand() * sum, k = 0
+    while (k < out.length - 1 && (r -= w[k]) > 0) k++
+    ei = out[k]; from = to
+  }
+  if (leg.length >= 2) legs.push(leg)
+  // resample every 1 m, round the corners (moving average whose window grows as turnRate falls), time with slowing
+  const X: number[] = [], Y: number[] = [], Tm: number[] = [], C: number[] = []
+  let time = 0
+  const win = Math.max(1, Math.round(6 / Math.max(0.15, o.turnRate)))
+  for (const L of legs) {
+    const rs: [number, number][] = [L[0]]
+    for (let i = 1; i < L.length; i++) { const [ax, ay] = L[i - 1], [bx, by] = L[i], d = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.round(d)); for (let k = 1; k <= n; k++) rs.push([ax + (bx - ax) * (k / n), ay + (by - ay) * (k / n)]) }
+    if (rs.length < 3) continue
+    const sm = rs.map((_, i) => { let sx = 0, sy = 0, c = 0; for (let k = -win; k <= win; k++) { const j = Math.max(0, Math.min(rs.length - 1, i + k)); sx += rs[j][0]; sy += rs[j][1]; c++ } return [sx / c, sy / c] as [number, number] })
+    for (let i = 0; i < sm.length; i++) {
+      if (i > 0) {
+        const a = sm[Math.max(0, i - 3)], b = sm[i], c2 = sm[Math.min(sm.length - 1, i + 3)]
+        const h1 = Math.atan2(b[1] - a[1], b[0] - a[0]), h2 = Math.atan2(c2[1] - b[1], c2[0] - b[0])
+        let dh = Math.abs(h2 - h1); if (dh > Math.PI) dh = 2 * Math.PI - dh
+        const v = o.speed * (1 - 0.35 * Math.min(1, dh / 0.6))
+        time += Math.hypot(sm[i][0] - sm[i - 1][0], sm[i][1] - sm[i - 1][1]) / v
+      }
+      X.push(sm[i][0]); Y.push(sm[i][1]); Tm.push(time); C.push(i === 0 && X.length > 1 ? 1 : 0)
+      // across a cut the clock keeps going at the same speed (no stop)
+      if (i === 0 && X.length > 1) time += 1 / o.speed
+    }
+  }
+  const n = X.length, x = Float32Array.from(X), y = Float32Array.from(Y), t = Float32Array.from(Tm), cut = Uint8Array.from(C), T = Math.max(1, time)
+  const find = (tt: number) => { let lo = 0, hi = n - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (t[m] <= tt) lo = m; else hi = m - 1 } return lo }
+  const legEnd = (i: number) => { let j = i + 1; while (j < n && !cut[j]) j++; return j - 1 }
+  return {
+    x, y, t, cut, n, T,
+    at(time) {
+      const tt = ((time % T) + T) % T, i = find(tt), j = Math.min(n - 1, i + 1)
+      const f = cut[j] || t[j] <= t[i] ? 0 : (tt - t[i]) / (t[j] - t[i])
+      const px = x[i] + (x[j] - x[i]) * f, py = y[i] + (y[j] - y[i]) * f
+      // heading: averaged over the next 8 m of the same leg
+      const e = Math.min(legEnd(i), i + 8), s0 = Math.max(0, i - 2)
+      let dx = x[e] - x[s0], dy = y[e] - y[s0]
+      if (Math.hypot(dx, dy) < 0.5) { dx = x[Math.min(n - 1, i + 1)] - x[i]; dy = y[Math.min(n - 1, i + 1)] - y[i] }
+      const l = Math.hypot(dx, dy) || 1
+      return { x: px, y: py, dx: dx / l, dy: dy / l, i }
+    },
+    ahead(i, m) { const e = legEnd(i), j = Math.min(e, i + Math.round(m)); return [x[j], y[j]] },
+    cutBetween(t0, t1) { if (t1 < t0) return false; const a = find(((t0 % T) + T) % T), b = find(((t1 % T) + T) % T); if (b < a) return false; for (let i = a + 1; i <= b; i++) if (cut[i]) return true; return false },
+  }
+}

@@ -7,8 +7,14 @@ export const PLACES: Record<string, PlaceCfg> = {
     id: 'slask', name: 'Nikiszowiec, Katowice', label: 'Nikiszowiec w Katowicach jako chmura punktów ze skanu GUGiK',
     // red brick, warm: arched windows, storeys of about 3.3 m, a high plinth
     wall: [0.34, 0.13, 0.08], roofC: [0.16, 0.09, 0.07], groundC: [0.13, 0.11, 0.1], vegC: [0.04, 0.09, 0.04], rgbMix: 0.35,
-    storey: 3.3, pitch: 2.9, winW: 1.15, winH: 1.75, sill: 0.95, plinth: 0.9, arch: 0.25,
-    path: [[-95.9, 74.9], [26.5, -93.3], [22.5, -96.3], [-99.9, 71.9]], eye: 3.2, ahead: 30, lean: 0.12, tallEye: 6,
+    storey: 3.3, pitch: 2.9, winW: 1.15, winH: 1.75, sill: 0.95, plinth: 0.9, arch: 0.25, courses: 0.3,
+    path: [[-95.9, 74.9], [26.5, -93.3], [22.5, -96.3], [-99.9, 71.9]], square: [60, 100], routeC: [-10, 10], routeR: 150,
+    ground: { road: 'setts', walk: 'slabs', sett: [0.2, 0.17, 0.15], asphalt: [0.11, 0.11, 0.12], slab: [0.17, 0.16, 0.15], kerb: [0.3, 0.28, 0.25] }, eye: 3.2, ahead: 30, lean: 0.12, tallEye: 6,
+    // desktop: Eryk's tuning (13.12); phones: the same mood, lighter (fewer facade points), a bit lower and closer
+    defaults: {
+      desktop: { gain: 0.65, light: 2.5, decay: 2, facade: 2, ambient: 0.6, veins: 2.5, eye: 14, camTilt: -13, scan: 2, plants: 2.5, veg: 1 },
+      phone: { gain: 0.7, light: 2.5, decay: 2, facade: 1.4, ambient: 0.6, veins: 1.8, eye: 10, camTilt: -12, scan: 2, plants: 2, veg: 1 },
+    },
     credit: 'GUGiK, dane pomiarowe LIDAR 2023 (arkusze 6.129.30.09.3, 6.129.30.14.1)',
   },
 }

@@ -14,6 +14,8 @@ import { cloudObjects, type Cloud, type CloudU } from './growth-district'
 import { districtAudio, rms, unlockAudio, releaseAudio, type DistrictAudio } from './growth-district-audio'
 import { Flora } from './growth-district-flora'
 import { districtMutants, type Spot } from './growth-district-mutants'
+import { buildRoute, seeded, type Streets } from './gugik-route'
+import { groundTiles, type GroundStyle } from './gugik-ground'
 
 // ---------------------------------------------------------------------------------------------------- the data file
 export interface PlaceData {
@@ -56,6 +58,14 @@ export interface PlaceCfg {
   ring?: { seed: [number, number]; offset: number; reverse?: boolean; reach?: number }
   /** a small lean of the gaze toward the facades (+ left, − right) and a portrait override of the eye height */
   lean: number; tallEye: number
+  /** surface pattern: brick courses (mortar line every `courses` m) or large-panel joints (`joints` = [panel width, panel height]) */
+  courses?: number; joints?: [number, number]
+  /** the main square the walk comes back to (wander < 0.5) and the ground surfaces */
+  square?: [number, number]; ground?: GroundStyle
+  /** the walk stays within routeR metres of routeC (the estate itself, not the roads round it) */
+  routeC?: [number, number]; routeR?: number
+  /** knob defaults of this place per device class (Eryk's tuning on desktop; phones adapted for readability) */
+  defaults?: { desktop?: Record<string, number>; phone?: Record<string, number> }
   /** sheet ids and the scan year for the on-screen credit */
   credit: string
 }
@@ -87,7 +97,13 @@ function stepDown(id: Profile) {
 
 // ---------------------------------------------------------------------------------------------------- knobs
 export const knobs: Knob[] = [
-  { key: 'loop', label: 'Długość pętli (s)', def: 110, min: 40, max: 300, step: 5 },
+  { key: 'loop', label: 'Cykl grzybni i nagrania (s)', def: 110, min: 40, max: 300, step: 5 },
+  { key: 'speed', label: 'Prędkość spaceru (m/s)', def: 3.2, min: 0.5, max: 12, step: 0.1, rebuild: true },
+  { key: 'turnRate', label: 'Skręty: ostrość (mała = łagodne łuki)', def: 1, min: 0.2, max: 3, step: 0.05, rebuild: true },
+  { key: 'wander', label: 'Wędrówka: 0 wraca na plac, 1 zwiedza', def: 0.55, min: 0, max: 1, step: 0.05, rebuild: true },
+  { key: 'cutStyle', label: 'Cięcie przy zawracaniu: 0 twarde, 1 z falą skanu', def: 1, min: 0, max: 1, step: 1 },
+  { key: 'route', label: 'Trasa (ziarno; 0 = losowa przy wczytaniu)', def: 0, min: 0, max: 99999, step: 1, rebuild: true },
+  { key: 'grain', label: 'Szczegóły nawierzchni (kostka, płyty, krawężniki)', def: 1, min: 0, max: 2, step: 0.05, rebuild: true },
   { key: 'eye', label: 'Wysokość kamery nad ulicą (m, 0 = miejsca)', def: 0, min: 0, max: 40, step: 0.5 },
   { key: 'camTilt', label: 'Pochylenie kamery (°)', def: -6, min: -35, max: 15, step: 1 },
   { key: 'camFov', label: 'Kąt widzenia (°, 0 = auto)', def: 0, min: 0, max: 110, step: 1 },
@@ -111,7 +127,7 @@ export const knobs: Knob[] = [
   { key: 'detail', label: 'Gęstość chmury ze skanu', def: 1, min: 0.1, max: 1, step: 0.05, rebuild: true },
 ]
 export const groups: Record<string, string> = {
-  loop: 'Spacer i kamera', eye: 'Spacer i kamera', camTilt: 'Spacer i kamera', camFov: 'Spacer i kamera', streak: 'Spacer i kamera', scan: 'Spacer i kamera',
+  loop: 'Spacer i kamera', speed: 'Spacer i kamera', turnRate: 'Spacer i kamera', wander: 'Spacer i kamera', cutStyle: 'Spacer i kamera', route: 'Spacer i kamera', grain: 'Jakość', eye: 'Spacer i kamera', camTilt: 'Spacer i kamera', camFov: 'Spacer i kamera', streak: 'Spacer i kamera', scan: 'Spacer i kamera',
   gain: 'Światło', bright: 'Światło', light: 'Światło', embers: 'Światło', smoulder: 'Światło',
   decay: 'Budynki i rozpad', seed: 'Budynki i rozpad', facade: 'Budynki i rozpad',
   plants: 'Roślinność i grzybnia', veg: 'Roślinność i grzybnia', veins: 'Roślinność i grzybnia', thick: 'Roślinność i grzybnia',
@@ -122,7 +138,7 @@ const soundState = { on: false }
 const MOON = [-0.45, 0.75, 0.48]
 
 /** the scene for one place (data already loaded); returns a Mount for startForm */
-export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile) {
+export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Streets | null = null) {
   return (canvas: HTMLCanvasElement, getProps: () => Props, opts: { capture?: boolean } = {}) => mountKit(canvas, getProps, { ...opts, background: 0x010204 }, (st) => {
     const T0 = performance.now()
     const P = getProps(), rand = makeRand(P.seed), PR = PROF[profId], small = profId !== 'desktop'
@@ -185,12 +201,40 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile) {
       for (let it = 0; it < 6; it++) { const c = out.map((p) => [...p] as [number, number]); for (let i = 0; i < out.length; i++) { const p = c[(i - 1 + c.length) % c.length], q = c[(i + 1) % c.length]; out[i] = [(p[0] + 2 * c[i][0] + q[0]) / 4, (p[1] + 2 * c[i][1] + q[1]) / 4] } }
       return out
     }
-    const path = snap(cfg.ring ? ringPath() : cfg.path!), segL: number[] = []
+    // OSM vs the scan: find the small shift (±12 m) that puts the drivable streets furthest from the buildings, apply it
+    if (S && !(S as unknown as { shifted?: boolean }).shifted) {
+      const smp: [number, number][] = []
+      for (const e of S.edges) if (e.hw !== 'footway' && e.hw !== 'path') for (let i = 1; i < e.pts.length; i++) { const [ax, ay] = e.pts[i - 1], [bx, by] = e.pts[i], n = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay) / 3)); for (let k = 0; k < n; k++) { const x = ax + (bx - ax) * (k / n), y = ay + (by - ay) * (k / n); if (Math.abs(x) < -ox - 15 && Math.abs(y) < -oy - 15) smp.push([x, y]) } }
+      let bx2 = 0, by2 = 0, bsc = -1
+      for (let sx = -12; sx <= 12; sx += 0.5) for (let sy = -12; sy <= 12; sy += 0.5) { let sc = 0; for (const [x, y] of smp) sc += Math.min(6, dist[gIdx(x + sx, y + sy)] * cell); sc -= smp.length * 0.004 * Math.hypot(sx, sy); if (sc > bsc) { bsc = sc; bx2 = sx; by2 = sy } }
+      for (const e of S.edges) e.pts = e.pts.map(([x, y]) => [x + bx2, y + by2])
+      S.nodes = S.nodes.map(([x, y]) => [x + bx2, y + by2])
+      ;(S as unknown as { shifted?: boolean; shift?: number[] }).shifted = true; (S as unknown as { shift?: number[] }).shift = [bx2, by2]
+    }
+    const path = S ? [[0, 0], [1, 0]] as [number, number][] : snap(cfg.ring ? ringPath() : cfg.path!), segL: number[] = []
+    // the street graph walk (seeded, endless): ?route=N repeats a route; 0 = a fresh one written into the address
+    let routeSeed = P.route
+    if (S && !routeSeed) { routeSeed = 1 + Math.floor(Math.random() * 99998); if (!opts.capture) { const q = new URLSearchParams(location.search); q.set('route', String(routeSeed)); history.replaceState(null, '', '?' + q.toString()) } P.route = routeSeed }
+    const half = -ox
+    const route = S ? buildRoute(S, { seed: routeSeed, speed: P.speed, turnRate: P.turnRate, wander: P.wander, square: cfg.square ?? [0, 0], inside: (x, y) => Math.abs(x) < half - 12 && Math.abs(y) < half - 12 && Math.hypot(x - (cfg.routeC ?? [0, 0])[0], y - (cfg.routeC ?? [0, 0])[1]) < (cfg.routeR ?? 1e9) }) : null
+    // distance to the streets (or the drawn path) on the grid, for densities and placement
+    const sdist = new Float32Array(G * G).fill(1e6)
+    {
+      const lines: [number, number][][] = S ? S.edges.map((e) => e.pts) : [[...path, path[0]]]
+      const q: number[] = []
+      for (const L of lines) for (let i = 1; i < L.length; i++) { const [ax, ay] = L[i - 1], [bx, by] = L[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (cell * 0.7))); for (let k = 0; k <= n; k++) { const x = ax + (bx - ax) * (k / n), y = ay + (by - ay) * (k / n); if (x < ox || y < oy || x >= -ox || y >= -oy) continue; const g = gIdx(x, y); if (sdist[g] > 0) { sdist[g] = 0; q.push(g) } } }
+      for (let h2 = 0; h2 < q.length; h2++) { const k = q[h2], i = k % G, j = (k - i) / G, d = sdist[k] + cell; for (const [a2, b2] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) if (a2 >= 0 && b2 >= 0 && a2 < G && b2 < G && sdist[b2 * G + a2] > d) { sdist[b2 * G + a2] = d; q.push(b2 * G + a2) } }
+    }
+    const SP: [number, number][] = []
+    if (S) for (const e of S.edges) for (let i = 1; i < e.pts.length; i++) { const [ax, ay] = e.pts[i - 1], [bx, by] = e.pts[i], n = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay) / 2)); for (let k = 0; k < n; k++) { const x = ax + (bx - ax) * (k / n), y = ay + (by - ay) * (k / n); if (Math.abs(x) < half && Math.abs(y) < half) SP.push([x, y]) } }
     let Ltot = 0
     for (let i = 0; i < path.length; i++) { const a = path[i], b = path[(i + 1) % path.length]; const l = Math.hypot(b[0] - a[0], b[1] - a[1]); segL.push(l); Ltot += l }
     const along = (s: number): [number, number] => { s = ((s % Ltot) + Ltot) % Ltot; for (let i = 0; i < path.length; i++) { if (s <= segL[i]) { const a = path[i], b = path[(i + 1) % path.length], t = s / segL[i]; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] } s -= segL[i] } return path[0] }
-    const pathD = (x: number, y: number) => { let d = 1e9; for (let i = 0; i < path.length; i++) { const a = path[i], b = path[(i + 1) % path.length], vx = b[0] - a[0], vy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * vx + (y - a[1]) * vy) / (vx * vx + vy * vy || 1))); d = Math.min(d, Math.hypot(x - a[0] - vx * t, y - a[1] - vy * t)) } return d }
+    const pathD0 = (x: number, y: number) => { let d = 1e9; for (let i = 0; i < path.length; i++) { const a = path[i], b = path[(i + 1) % path.length], vx = b[0] - a[0], vy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * vx + (y - a[1]) * vy) / (vx * vx + vy * vy || 1))); d = Math.min(d, Math.hypot(x - a[0] - vx * t, y - a[1] - vy * t)) } return d }
 
+    const pathD = (x: number, y: number) => (x < ox || y < oy || x >= -ox || y >= -oy ? 1e6 : sdist[gIdx(x, y)])
+    const alongR = (): [number, number] => (S && SP.length ? SP[Math.floor(rand() * SP.length)] : along(rand() * Ltot))
+    void pathD0
     // ---- scanned points by class
     const sP: number[] = [], sC: number[] = [], vP: number[] = [], vC: number[] = []
     const take = Math.max(1, Math.round(1 / Math.max(0.05, P.detail)))
@@ -256,11 +300,15 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile) {
     interface Win { c: V3; u: V3; n: V3; w: number; h: number; d: number }
     const winMap = new Map<string, Win>()
     const dens = 40 * PR.facade * P.facade
+    // facade budget: dense where a street passes close, thinner elsewhere, scaled to the device's point budget
+    const wallN = new Map<Wall, number>(); let wallSum = 0
+    for (const w of walls) { const wd = pathD(w.x, w.y), n = cell * (w.h1 - w.h0) * dens * (wd < 70 ? 0.4 + 5 * Math.exp(-wd / 10) : 0.3); wallN.set(w, n); wallSum += n }
+    const wallK = Math.min(1, (small ? 0.7e6 : 2.6e6) * Math.min(1.6, P.facade) / Math.max(1, wallSum))
     for (const w of walls) {
       const tx = -w.ny, ty = w.nx, H = w.h1 - w.h0
       const fs = (Math.round(w.x * w.nx + w.y * w.ny) * 7.13) % 100
       const Db = DB * (0.6 + 0.8 * vnoise(w.x * 0.02, w.y * 0.02, 5))
-      const wd = pathD(w.x, w.y), N = Math.round(cell * H * dens * (wd < 70 ? 0.4 + 7 * Math.exp(-wd / 14) : 0.3))
+      const N = Math.round(wallN.get(w)! * wallK)
       const l = lam(w.nx, 0, -w.ny)
       const shade = 0.55 + 0.45 * l
       const burnt = (cu: number, k: number) => vnoise(cu * 1.7 + fs, k * 1.3, 11) > 0.82 - 0.12 * Db
@@ -290,6 +338,8 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile) {
           // window surrounds: a lighter band just outside each opening (lintel, sill, jambs) so the rhythm reads
           const ou = Math.abs(du) - cfg.winW / 2, ov = Math.max(cfg.sill - vk, vk - cfg.sill - cfg.winH)
           if (v > H - 1.0 && v < H - 0.45) kk *= 1.9 // the eaves / cornice line
+          if (cfg.courses && (v / cfg.courses) % 1 < 0.16) kk *= 0.5 // brick courses (mortar lines)
+          if (cfg.joints && ((u / cfg.joints[0]) % 1 < 0.035 || (vv / cfg.joints[1]) % 1 < 0.04)) kk *= 0.35 // panel joints
           if (topOK && ((ou > 0 && ou < 0.14 && vk > cfg.sill - 0.14 && vk < cfg.sill + cfg.winH + 0.14) || (Math.abs(du) < cfg.winW / 2 + 0.14 && ov > 0 && ov < 0.16))) kk *= 1.7
           c = [cfg.wall[0] * kk, cfg.wall[1] * kk, cfg.wall[2] * kk]
           if (v < (0.5 + 2 * vnoise(u * 0.4 + fs, 0, 3)) * Db) c = [0.05 + c[0] * 0.3, 0.1 + c[1] * 0.4, 0.04 + c[2] * 0.2] // moss at the foot
@@ -342,7 +392,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile) {
     low.sort((p, q) => pathD(p[0], p[1]) - pathD(q[0], q[1]))
     for (const l of low.slice(0, Math.round(260 * pk))) { const q = W(l[0], l[1], groundAt(l[0], l[1])); pioneers[Math.floor(rand() * pioneers.length)](q); if (rand() < 0.15) grassSpots.push(q) }
     // pioneers in the asphalt cracks along the walk, creepers up the near walls
-    for (let i = 0; i < 220 * pk; i++) { const [px, py] = along(rand() * Ltot), a = rand() * TAU, r = 2 + rand() * 9, x = px + Math.cos(a) * r, y = py + Math.sin(a) * r; if (isB(Math.floor((x - ox) / cell), Math.floor((y - oy) / cell))) continue; pioneers[Math.floor(rand() * 4)](W(x, y, groundAt(x, y))) }
+    for (let i = 0; i < 220 * pk; i++) { const [px, py] = alongR(), a = rand() * TAU, r = 2 + rand() * 9, x = px + Math.cos(a) * r, y = py + Math.sin(a) * r; if (isB(Math.floor((x - ox) / cell), Math.floor((y - oy) / cell))) continue; pioneers[Math.floor(rand() * 4)](W(x, y, groundAt(x, y))) }
     const nearWalls = walls.filter((w) => pathD(w.x, w.y) < 30)
     for (let i = 0; i < 26 * pk && nearWalls.length; i++) { const w = nearWalls[Math.floor(rand() * nearWalls.length)]; flora.creeper(W(w.x, w.y, w.h0), [-w.ny, 0, -w.nx], [w.nx, 0, -w.ny], 3 + rand() * Math.min(9, w.h1 - w.h0), 5) }
 
@@ -354,7 +404,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile) {
     for (const t of seeds) gn.push({ p: W(t.x, t.y, groundAt(t.x, t.y) + 0.05), parent: -1, d: 0, kids: 0 })
     const flatG = (p: V3): V3 => [p[0], groundAt(p[0], -p[2]) + 0.05, p[2]]
     const ga: V3[] = []
-    for (let i = 0; i < 1800 * P.veins * PR.flora; i++) { const [px, py] = along(rand() * Ltot), a = rand() * TAU, r = Math.sqrt(rand()) * 40, x = px + Math.cos(a) * r, y = py + Math.sin(a) * r; if (x < ox || y < oy || x > -ox || y > -oy || isB(Math.floor((x - ox) / cell), Math.floor((y - oy) / cell))) continue; ga.push(W(x, y, groundAt(x, y) + 0.05)) }
+    for (let i = 0; i < 1800 * P.veins * PR.flora; i++) { const [px, py] = alongR(), a = rand() * TAU, r = Math.sqrt(rand()) * 40, x = px + Math.cos(a) * r, y = py + Math.sin(a) * r; if (x < ox || y < oy || x > -ox || y > -oy || isB(Math.floor((x - ox) / cell), Math.floor((y - oy) / cell))) continue; ga.push(W(x, y, groundAt(x, y) + 0.05)) }
     colonize(gn, 0, ga, { infl: 7, kill: 1.0, step: 0.8, iters: 420, wobble: 0.5, rand, flat: flatG })
     smoothTree(gn, 2, flatG)
     const gnM = meander(gn, { amp: 0.55, freq: 0.6, sub: 2, kink: 0.05, rand, keep: flatG, seed: 3 })
@@ -410,8 +460,26 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile) {
       fillMesh(ember, Ue, { mode: 'add', pop: 0, depth: true }), strandMesh(net, U, { lit: 0.4, fog: 0.013, depth: true }), dotPoints(net, U, { size: 1.5, depth: true, fog: 0.02 }),
       strandMesh(plants, U, { lit: 0.4, fog: 0.013, depth: true }), ...M.objs,
     ]
-    if (new URLSearchParams(location.search).get('top')) { const pk2 = new Sketch(); pk2.line([...path, path[0]].map(([x, y]) => W(x, y, groundAt(x, y) + 1)), -1, -1, 3, 3, [1, 0.9, 0], 1); objs.push(strandMesh(pk2, U, { lit: 1 })) }
+    if (new URLSearchParams(location.search).get('top')) { const pk2 = new Sketch(); if (S) { for (const e of S.edges) pk2.line(e.pts.map(([x, y]) => W(x, y, 30)), -1, -1, 2, 2, e.hw === 'footway' || e.hw === 'path' ? [0, 0.6, 1] : [1, 0.9, 0], 1) } else pk2.line([...path, path[0]].map(([x, y]) => W(x, y, groundAt(x, y) + 1)), -1, -1, 3, 3, [1, 0.9, 0], 1); objs.push(strandMesh(pk2, U, { lit: 1 })) }
     for (const o of objs) { o.frustumCulled = false; st.scene.add(o) }
+    // ground micro-detail streamed in tiles round the camera
+    const GT = S && cfg.ground && P.grain > 0 ? groundTiles(S, cfg.ground, groundAt, (x, y) => isB(Math.floor((x - ox) / cell), Math.floor((y - oy) / cell)), DB) : null
+    const tiles = new Map<string, Object3D[]>()
+    const gDens = (small ? 70 : 170) * P.grain, tileR = small ? 2 : 3
+    const streamTiles = (px: number, py: number, budget: number) => {
+      if (!GT) return
+      const ctx = Math.floor(px / GT.TILE), cty = Math.floor(py / GT.TILE)
+      for (const [k, os] of tiles) { const [a, b] = k.split(',').map(Number); if (Math.abs(a - ctx) > tileR + 1 || Math.abs(b - cty) > tileR + 1) { for (const o of os) { st.scene.remove(o); const m = o as unknown as { geometry: { dispose(): void }; material: { dispose(): void } }; m.geometry.dispose(); m.material.dispose() } tiles.delete(k) } }
+      const want: [number, number, number][] = []
+      for (let a = -tileR; a <= tileR; a++) for (let b = -tileR; b <= tileR; b++) { const k = ctx + a + ',' + (cty + b); if (!tiles.has(k) && GT.has(ctx + a, cty + b)) want.push([ctx + a, cty + b, a * a + b * b]) }
+      want.sort((p, q) => p[2] - q[2])
+      for (const [a, b] of want.slice(0, budget)) {
+        const d = Math.hypot(a - ctx, b - cty), { P: gp, C: gc } = GT.build(a, b, gDens * (d <= 1.5 ? 1 : 0.45))
+        const os = gp.length ? cloudObjects(({ P: new Float32Array(gp), C: new Float32Array(gc), T: null }) as unknown as Cloud, U, CU, 0) : []
+        for (const o of os) { o.frustumCulled = false; st.scene.add(o) }
+        tiles.set(a + ',' + b, os)
+      }
+    }
 
     // ---- sound (the zone's night, reused): where it comes from
     let audio: DistrictAudio | null = soundState.on ? districtAudio() : null, soundOn = soundState.on, lastPh = -1
@@ -441,9 +509,10 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile) {
     }
     if (audio) audio.setAnchors(anchors)
     ;(window as unknown as { __audio: unknown }).__audio = { rms: () => (audio ? rms(audio) : 0), state: () => audio?.ctx.state ?? 'none' }
-    ;(window as unknown as { __gugikStats: unknown }).__gugikStats = { pathM: Math.round(Ltot), profile: profId, scanned: sP.length / 3, facade: fP.length / 3, veg: vP.length / 3, walls: walls.length, windows: wins.length, trees: trees.length, strands: net.E.length + plants.E.length, buildMs: Math.round(performance.now() - T0), R0 }
+    ;(window as unknown as { __gugikStats: unknown }).__gugikStats = { osmShift: S ? (S as unknown as { shift?: number[] }).shift : null, route: routeSeed, routeKm: route ? Math.round(route.x.length / 100) / 10 : 0, routeMin: route ? Math.round(route.T / 60) : 0, pathM: Math.round(Ltot), profile: profId, scanned: sP.length / 3, facade: fP.length / 3, veg: vP.length / 3, walls: walls.length, windows: wins.length, trees: trees.length, strands: net.E.length + plants.E.length, buildMs: Math.round(performance.now() - T0), R0 }
 
     const prof = { slow: 0, t: 0 }
+    let walkT = 0, scanT0 = -1e9, flash = 0
     // debugging: ?top=1 looks straight down at the whole crop, ?top=2 from a high corner
     const tv = new URLSearchParams(location.search).get('top'), topView: V3 | null = tv === '1' ? [0, 330, 0.01] : tv === '2' ? [-160, 140, 160] : null
     const smoothDir = (s: number): [number, number] => { let dx = 0, dy = 0; for (const o of [-6, -3, 0, 3, 6, 9, 12]) { const a = along(s + o), b = along(s + o + 2); dx += b[0] - a[0]; dy += b[1] - a[1] } const l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l] }
@@ -460,7 +529,15 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile) {
       lastPh = phase
       // the walk: position on the loop, gaze smoothed along the street, a slight lean toward the facades
       const { w, h } = st.size(), portrait = h > w * 1.15
-      const s = phase * Ltot, [px, py] = along(s), [dx, dy] = smoothDir(s)
+      // the walk: on the street graph by time (capture: time = the loop phase, so a clip repeats), else the drawn loop
+      const Tprev = walkT
+      walkT = opts.capture ? phase * loopS : walkT + Math.min(0.25, dtN)
+      const s = phase * Ltot
+      let px: number, py: number, dx: number, dy: number, ri = 0
+      if (route) { const r = route.at(walkT); px = r.x; py = r.y; dx = r.dx; dy = r.dy; ri = r.i } else { [px, py] = along(s); [dx, dy] = smoothDir(s) }
+      const cutNow = route ? route.cutBetween(Tprev, walkT) : false
+      if (cutNow) { scanT0 = walkT; flash = p.cutStyle >= 0.5 ? 3 : 0 }
+      streamTiles(px, py, tiles.size ? 1 : 49)
       const eye = p.eye > 0 ? p.eye : portrait ? cfg.tallEye : cfg.eye
       const gz = groundAt(px, py)
       st.setFov(p.camFov > 0 ? p.camFov : 55, p.camFov > 0 ? Math.min(p.camFov, PR.hfov) : PR.hfov)
@@ -476,14 +553,15 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile) {
       cam.updateMatrixWorld()
       // street figures stand on the walk well ahead, facing the walker
       const streetSp: Spot[] = []
-      for (let k = 0; k < 8; k++) { const [qx, qy] = along(s + 25 + k * 6), side = k % 2 ? 2.5 : -2.5, cx = qx + -dy * side, cy = qy + dx * side, nx = px - cx, ny = py - cy, nl = Math.hypot(nx, ny) || 1; streetSp.push({ c: W(cx, cy, groundAt(cx, cy)), u: [-ny / nl, 0, -nx / nl], n: [nx / nl, 0, -ny / nl], hw: 1, hh: 1, kind: 2 }) }
+      for (let k = 0; k < 8; k++) { const [qx, qy] = route ? route.ahead(ri, 25 + k * 6) : along(s + 25 + k * 6), side = k % 2 ? 2.5 : -2.5, cx = qx + -dy * side, cy = qy + dx * side, nx = px - cx, ny = py - cy, nl = Math.hypot(nx, ny) || 1; streetSp.push({ c: W(cx, cy, groundAt(cx, cy)), u: [-ny / nl, 0, -nx / nl], n: [nx / nl, 0, -ny / nl], hw: 1, hh: 1, kind: 2 }) }
       M.update(Math.min(0.5, dtN), cam, p.mutants, p.eyes, () => streetSp)
       if (audio && soundOn) audio.night(Math.min(0.5, dtN), pos, [lx, 0, -ly])
       const ex = p.bright > 0 ? p.bright : PR.bright
-      CU.uGain.value = p.gain * PR.gain * ex; CU.uFloor!.value = PR.floor; CU.uPtK!.value = PR.ptK; CU.uScanO.value = [pos[0], 0, pos[2]]; CU.uScanR.value = p.scan > 0 ? ((phase * 6) % 1) * 90 : 1e4
+      CU.uGain.value = p.gain * PR.gain * ex; CU.uFloor!.value = PR.floor; CU.uPtK!.value = PR.ptK; CU.uScanO.value = [pos[0], 0, pos[2]]; CU.uScanR.value = p.scan > 0 ? (walkT - scanT0 < 4 ? (walkT - scanT0) * 22 : ((phase * 6) % 1) * 90) : (walkT - scanT0 < 3 && p.cutStyle >= 0.5 ? (walkT - scanT0) * 22 : 1e4)
       CV.uGain.value = CU.uGain.value * p.veg; CV.uFloor!.value = PR.floor * p.veg; CV.uPtK!.value = PR.ptK; CV.uScanO.value = CU.uScanO.value; CV.uScanR.value = CU.uScanR.value
       if (topView) { CU.uFogK.value = 0; CV.uFogK.value = 0; CU.uGain.value *= 2 }
-      const v = Ltot / loopS
+      if (flash > 0) { CU.uGain.value *= 1 + flash * 0.5; flash-- }
+      const v = route ? P.speed : Ltot / loopS
       CU.uVel.value = [dx * p.streak * v * 0.25, 0, -dy * p.streak * v * 0.25]
     }
   })

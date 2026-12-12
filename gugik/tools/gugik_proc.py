@@ -10,7 +10,7 @@ Binary 'GGK1': magic, uint32 header length, JSON header, the grids (int16 ground
 all columns stored one after another (SoA). Points are ordered by a weighted random rank, so any prefix
 is a valid, evenly thinned LOD (the phone reads the first header.lods.phone points).
 """
-import argparse, json, struct, sys, zlib
+import argparse, json, math, struct, sys, zlib
 import numpy as np
 import laspy
 
@@ -100,6 +100,21 @@ def crop(a):
     if a.path:
         path = [tuple(map(float, p.split(','))) for p in a.path.split(';')]
         near = 1.0 + 2.0 * np.exp(-seg_dist(x, y, path) / 35.0)
+    if a.streets:   # distance to the OSM streets on a 1 m raster (chamfer passes); ground near streets stays dense
+        st = json.load(open(a.streets)); R = int(a.size) + 1; dist = np.full((R, R), 1e6)
+        for ed in st['edges']:
+            pts = ed['pts']
+            for (ax_, ay_), (bx_, by_) in zip(pts, pts[1:]):
+                for t in np.linspace(0, 1, max(2, int(math.hypot(bx_ - ax_, by_ - ay_) * 2))):
+                    X = int(ax_ + (bx_ - ax_) * t + h); Y = int(ay_ + (by_ - ay_) * t + h)
+                    if 0 <= X < R and 0 <= Y < R: dist[Y, X] = 0
+        for _ in range(2):
+            for i in range(1, R): dist[i] = np.minimum(dist[i], dist[i - 1] + 1)
+            for i in range(R - 2, -1, -1): dist[i] = np.minimum(dist[i], dist[i + 1] + 1)
+            for j in range(1, R): dist[:, j] = np.minimum(dist[:, j], dist[:, j - 1] + 1)
+            for j in range(R - 2, -1, -1): dist[:, j] = np.minimum(dist[:, j], dist[:, j + 1] + 1)
+        dd = dist[np.clip((y + h).astype(int), 0, R - 1), np.clip((x + h).astype(int), 0, R - 1)]
+        near = near * (1.0 + 2.0 * np.exp(-dd / 18.0)) * np.where((c == 2) & (dd < 10), 3.0, 1.0)
     w = base * edge * near
     rng = np.random.default_rng(13)
     rank = np.log(rng.random(len(x))) / w     # weighted reservoir key (A-ES), larger = earlier
@@ -172,6 +187,6 @@ o = sp.add_parser('overview'); o.add_argument('laz', nargs='+'); o.add_argument(
 c = sp.add_parser('crop'); c.add_argument('laz', nargs='+'); c.add_argument('--centre', type=float, nargs=2, required=True)
 c.add_argument('--size', type=float, default=250); c.add_argument('--out', required=True); c.add_argument('--budget', type=int, default=1_500_000)
 c.add_argument('--phone', type=int, default=400_000); c.add_argument('--voxel', type=float, default=0.12); c.add_argument('--path', default='')
-c.add_argument('--crs', default=''); c.add_argument('--cell', type=float, default=0.5); c.add_argument('--sheet', action='append'); c.add_argument('--keep-unclassified', action='store_true'); c.add_argument('--preview', default='')
+c.add_argument('--crs', default=''); c.add_argument('--cell', type=float, default=0.5); c.add_argument('--sheet', action='append'); c.add_argument('--keep-unclassified', action='store_true'); c.add_argument('--preview', default=''); c.add_argument('--streets', default='')
 a = ap.parse_args()
 overview(a) if a.cmd == 'overview' else crop(a)
