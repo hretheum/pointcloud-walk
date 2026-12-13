@@ -11,7 +11,7 @@ import argparse, json, math, urllib.parse, urllib.request
 
 a = argparse.ArgumentParser()
 a.add_argument('--zone', type=int, default=-1); a.add_argument('--utm', type=int, default=0); a.add_argument('--centre', type=float, nargs=2, required=True)
-a.add_argument('--size', type=float, default=400); a.add_argument('--out', required=True)
+a.add_argument('--size', type=float, default=400); a.add_argument('--out', required=True); a.add_argument('--jgd', type=int, default=0); a.add_argument('--buildings', default='')
 a = a.parse_args()
 
 A = 6378137.0; F = 1 / 298.257222101; E2 = F * (2 - F); EP2 = E2 / (1 - E2)
@@ -22,15 +22,18 @@ def tm(lat, lon, k0, lon0, fe, fn):
     x = k0 * N * (Aa + (1 - T + C) * Aa**3 / 6 + (5 - 18 * T + T * T + 72 * C - 58 * EP2) * Aa**5 / 120)
     y = k0 * (M(p) + N * math.tan(p) * (Aa * Aa / 2 + (5 - T + 9 * C + 4 * C * C) * Aa**4 / 24 + (61 - 58 * T + T * T + 600 * C - 330 * EP2) * Aa**6 / 720))
     return x + fe, y + fn
-proj = (lambda la, lo: tm(la, lo, 0.9996, math.radians(6 * a.utm - 183), 500000, 0)) if a.utm else (lambda la, lo: tm(la, lo, 0.9993, math.radians(19), 500000, -5300000)) if a.zone == 0 else (lambda la, lo: tm(la, lo, 0.999923, math.radians(3 * a.zone), a.zone * 1e6 + 500000, 0))
+JGD = {9: (36.0, 139 + 50 / 60)}
+def jgd(la, lo):
+    lat0, lon0 = JGD[a.jgd]; x0, y0 = tm(lat0, lon0, 0.9999, math.radians(lon0), 0, 0); x, y = tm(la, lo, 0.9999, math.radians(lon0), 0, 0); return x - x0, y - y0
+proj = jgd if a.jgd else (lambda la, lo: tm(la, lo, 0.9996, math.radians(6 * a.utm - 183), 500000, 0)) if a.utm else (lambda la, lo: tm(la, lo, 0.9993, math.radians(19), 500000, -5300000)) if a.zone == 0 else (lambda la, lo: tm(la, lo, 0.999923, math.radians(3 * a.zone), a.zone * 1e6 + 500000, 0))
 def inv(E, N):
-    la, lo = (41.0, 6 * a.utm - 183) if a.utm else (52.0, 19.0 if a.zone == 0 else 3 * a.zone)
+    la, lo = (36.0, 139.83) if a.jgd else (41.0, 6 * a.utm - 183) if a.utm else (52.0, 19.0 if a.zone == 0 else 3 * a.zone)
     for _ in range(60):
         e, n = proj(la, lo); la += (N - n) / 111200; lo += (E - e) / (111200 * math.cos(math.radians(la)))
     return la, lo
 E0, N0 = a.centre; h = a.size / 2 + 60
 s, w = inv(E0 - h, N0 - h); n, e = inv(E0 + h, N0 + h)
-q = f'[out:json][timeout:60];way["highway"]({s},{w},{n},{e});(._;>;);out body;'
+q = f'[out:json][timeout:60];(way["highway"]({s},{w},{n},{e});way["building"]({s},{w},{n},{e});way["building:part"]({s},{w},{n},{e}););(._;>;);out body;'
 js = None
 for url in ('https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'):
     try:
@@ -40,7 +43,12 @@ for url in ('https://overpass-api.de/api/interpreter', 'https://overpass.kumi.sy
         print('overpass failed', url, ex)
 if js is None: raise SystemExit('no Overpass mirror answered')
 nodes = {el['id']: el for el in js['elements'] if el['type'] == 'node'}
-ways = [el for el in js['elements'] if el['type'] == 'way']
+allways = [el for el in js['elements'] if el['type'] == 'way']
+ways = [el for el in allways if 'highway' in el.get('tags', {})]
+if a.buildings:
+    bl = [[list(proj(nodes[k]['lat'], nodes[k]['lon'])) for k in el['nodes'] if k in nodes] for el in allways if 'building' in el.get('tags', {}) or 'building:part' in el.get('tags', {})]
+    json.dump({'source': 'OpenStreetMap contributors, ODbL', 'polys': [[[round(x - E0, 2), round(y - N0, 2)] for x, y in p] for p in bl if len(p) >= 3]}, open(a.buildings, 'w'))
+    print(len(bl), 'buildings')
 SKIP = {'motorway', 'trunk', 'proposed', 'construction', 'bus_stop', 'platform', 'corridor', 'elevator', 'steps'}
 WIDTH = {'primary': 9, 'secondary': 8, 'tertiary': 7, 'unclassified': 6, 'residential': 6, 'living_street': 5, 'service': 4, 'pedestrian': 8, 'footway': 2.2, 'path': 1.8, 'cycleway': 2, 'track': 3}
 loc = {}

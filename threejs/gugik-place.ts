@@ -177,6 +177,13 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Str
     const { G, cell, ox, oy } = D
     const gIdx = (x: number, y: number) => { const i = Math.max(0, Math.min(G - 1, Math.floor((x - ox) / cell))), j = Math.max(0, Math.min(G - 1, Math.floor((y - oy) / cell))); return j * G + i }
     const groundAt = (x: number, y: number) => D.ground[gIdx(x, y)]
+    // the camera's ground: the ground grid blurred over ~4.5 m and read bilinearly, so the eye height glides; reading
+    // the raw 0.5 m cells made the camera jump ~10 cm at every cell edge (a vertical judder along the whole walk)
+    const gBlur = (() => { const R = Math.max(1, Math.round(2.25 / cell)), A = new Float32Array(G * G), B = new Float32Array(G * G)
+      for (let j = 0; j < G; j++) { let s2 = 0; for (let i = -R; i <= R; i++) s2 += D.ground[j * G + Math.max(0, Math.min(G - 1, i))]; for (let i = 0; i < G; i++) { A[j * G + i] = s2 / (2 * R + 1); s2 += D.ground[j * G + Math.min(G - 1, i + R + 1)] - D.ground[j * G + Math.max(0, i - R)] } }
+      for (let i = 0; i < G; i++) { let s2 = 0; for (let j = -R; j <= R; j++) s2 += A[Math.max(0, Math.min(G - 1, j)) * G + i]; for (let j = 0; j < G; j++) { B[j * G + i] = s2 / (2 * R + 1); s2 += A[Math.min(G - 1, j + R + 1) * G + i] - A[Math.max(0, j - R) * G + i] } }
+      return B })()
+    const camGround = (x: number, y: number) => { const fx = Math.max(0, Math.min(G - 1.001, (x - ox) / cell - 0.5)), fy = Math.max(0, Math.min(G - 1.001, (y - oy) / cell - 0.5)), i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j; const g = (a: number, b: number) => gBlur[b * G + a]; return g(i, j) * (1 - u) * (1 - v) + g(i + 1, j) * u * (1 - v) + g(i, j + 1) * (1 - u) * v + g(i + 1, j + 1) * u * v }
     const isB = (i: number, j: number) => i >= 0 && j >= 0 && i < G && j < G && D.roof[j * G + i] > 0
     const lam = (nx: number, ny: number, nz: number) => Math.max(0, nx * MOON[0] + ny * MOON[1] + nz * MOON[2])
 
@@ -654,7 +661,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Str
       // capture: every ground tile round the camera is built before the frame is drawn (a frame never waits on streaming)
       streamTiles(px, py, opts.capture || !tiles.size ? 49 : 1); streamScan(px, py)
       const eye = p.eye > 0 ? p.eye : portrait ? cfg.tallEye : cfg.eye
-      const gz = groundAt(px, py)
+      const gz = camGround(px, py)
       st.setFov(p.camFov > 0 ? p.camFov : 55, p.camFov > 0 ? Math.min(p.camFov, PR.hfov) : PR.hfov)
       const pos = W(px, py, gz + eye + 0.04 * Math.sin(phase * TAU * 40))
       cam.position.set(...pos)

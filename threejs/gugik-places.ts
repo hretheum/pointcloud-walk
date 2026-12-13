@@ -75,4 +75,34 @@ export const PLACES: Record<string, PlaceCfg> = {
     credit: 'ICGC Territorial LiDAR v3.1 (2021–2023), tile 423581',
     source: 'Data: ICGC (Institut Cartogràfic i Geològic de Catalunya), CC BY 4.0 · Territorial LiDAR v3.1, 2021–2023',
   },
+  yoyogi: {
+    id: 'yoyogi', name: 'Yoyogi National Gymnasium, Tokyo', label: 'Kenzō Tange’s Yoyogi National Gymnasium in Tokyo as a point cloud from the Tokyo Metropolitan Government airborne scan',
+    // raw board-marked concrete and the dark steel of the suspended roofs; the park’s trees round it
+    wall: [0.42, 0.41, 0.39], roofC: [0.2, 0.21, 0.23], groundC: [0.14, 0.14, 0.14], vegC: [0.04, 0.09, 0.04], rgbMix: 0.35,
+    storey: 4.2, pitch: 4.5, winW: 2.2, winH: 2.2, sill: 0.6, plinth: 1.2, arch: 0, joints: [4.5, 4.2],
+    path: [[-40, -40], [40, -40], [40, 40], [-40, 40]], square: [0, 0], routeC: [0, 0], routeR: 140, foot: true,
+    ground: { road: 'slabs', walk: 'slabs', sett: [0.18, 0.17, 0.16], asphalt: [0.11, 0.11, 0.12], slab: [0.2, 0.2, 0.19], kerb: [0.3, 0.3, 0.29] },
+    eye: 3.2, ahead: 35, lean: 0.1, tallEye: 6,
+    defaults: {
+      desktop: { gain: 0.8, light: 2.5, decay: 2, facade: 2, ambient: 0.6, veins: 2.5, eye: 12, tilt: -13, scan: 2, plants: 2.5, veg: 1 },
+      phone: { gain: 0.85, light: 2.5, decay: 2, facade: 1.4, ambient: 0.6, veins: 1.8, eye: 9, tilt: -12, scan: 2, plants: 2, veg: 1 },
+    },
+    credit: 'TMG 2024 airborne LiDAR, sheets 09LD2629, 2720, 2639, 2730',
+    source: 'Data: Tokyo Metropolitan Government, Digital Service Bureau (東京都デジタルサービス局), CC BY 4.0 · 2024 airborne LiDAR',
+  },
+  'tokyo-cathedral': {
+    id: 'tokyo-cathedral', name: 'St. Mary’s Cathedral, Tokyo', label: 'Kenzō Tange’s St. Mary’s Cathedral in Tokyo as a point cloud from the Tokyo Metropolitan Government airborne scan',
+    // stainless steel cladding, bright and cold, with warm ember windows below; tall narrow slits of light
+    wall: [0.5, 0.52, 0.55], roofC: [0.3, 0.31, 0.33], groundC: [0.14, 0.14, 0.14], vegC: [0.04, 0.09, 0.04], rgbMix: 0.3,
+    storey: 3.6, pitch: 3.2, winW: 0.8, winH: 2.8, sill: 0.6, plinth: 0.6, arch: 0,
+    path: [[-40, -40], [40, -40], [40, 40], [-40, 40]], square: [0, 0], routeC: [0, 0], routeR: 100, foot: true,
+    ground: { road: 'asphalt', walk: 'slabs', sett: [0.18, 0.17, 0.16], asphalt: [0.11, 0.11, 0.12], slab: [0.2, 0.2, 0.19], kerb: [0.3, 0.3, 0.29] },
+    eye: 3.2, ahead: 30, lean: 0.1, tallEye: 6,
+    defaults: {
+      desktop: { gain: 0.75, light: 2.5, decay: 2, facade: 2, ambient: 0.6, veins: 2.5, eye: 12, tilt: -13, scan: 2, plants: 2.5, veg: 1, speed: 2.4 },
+      phone: { gain: 0.8, light: 2.5, decay: 2, facade: 1.4, ambient: 0.6, veins: 1.8, eye: 9, tilt: -12, scan: 2, plants: 2, veg: 1, speed: 2.4 },
+    },
+    credit: 'TMG 2024 airborne LiDAR, sheet 09LD0755',
+    source: 'Data: Tokyo Metropolitan Government, Digital Service Bureau (東京都デジタルサービス局), CC BY 4.0 · 2024 airborne LiDAR',
+  },
 }

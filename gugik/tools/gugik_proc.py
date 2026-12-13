@@ -75,6 +75,21 @@ def seg_dist(px, py, path):
 def crop(a):
     E, Nc = a.centre; h = a.size / 2
     x, y, z, c, rgb = read(a.laz, (E - h, Nc - h, E + h, Nc + h))
+    if a.osm_buildings:   # scans with only ground / non-ground: non-ground points inside an OSM building become buildings,
+        # the other non-ground points above the ground become vegetation (class 5)
+        polys = json.load(open(a.osm_buildings))['polys']
+        lx, ly = x - E, y - Nc; ng = c != 2; inb = np.zeros(len(x), bool)
+        for P in polys:
+            P = np.asarray(P); x0, y0 = P.min(0); x1, y1 = P.max(0)
+            m = ng & (lx >= x0) & (lx <= x1) & (ly >= y0) & (ly <= y1)
+            if not m.any(): continue
+            px, py = lx[m], ly[m]; ins = np.zeros(len(px), bool); j = len(P) - 1
+            for i in range(len(P)):
+                xi, yi = P[i]; xj, yj = P[j]
+                cr = ((yi > py) != (yj > py)) & (px < (xj - xi) * (py - yi) / ((yj - yi) if yj != yi else 1e-9) + xi)
+                ins ^= cr; j = i
+            idx = np.nonzero(m)[0][ins]; inb[idx] = True
+        c = c.copy(); c[ng & inb] = 6; c[ng & ~inb] = 5
     keep = np.isin(c, [2, 3, 4, 5, 6])   # drop noise (7), water (9), unclassified (1) and the rest
     if a.keep_unclassified: keep |= (c == 1)
     x, y, z, c, rgb = x[keep] - E, y[keep] - Nc, z[keep], c[keep], rgb[keep]
@@ -187,6 +202,6 @@ o = sp.add_parser('overview'); o.add_argument('laz', nargs='+'); o.add_argument(
 c = sp.add_parser('crop'); c.add_argument('laz', nargs='+'); c.add_argument('--centre', type=float, nargs=2, required=True)
 c.add_argument('--size', type=float, default=250); c.add_argument('--out', required=True); c.add_argument('--budget', type=int, default=1_500_000)
 c.add_argument('--phone', type=int, default=400_000); c.add_argument('--voxel', type=float, default=0.12); c.add_argument('--path', default='')
-c.add_argument('--crs', default=''); c.add_argument('--cell', type=float, default=0.5); c.add_argument('--sheet', action='append'); c.add_argument('--keep-unclassified', action='store_true'); c.add_argument('--preview', default=''); c.add_argument('--streets', default='')
+c.add_argument('--crs', default=''); c.add_argument('--cell', type=float, default=0.5); c.add_argument('--sheet', action='append'); c.add_argument('--keep-unclassified', action='store_true'); c.add_argument('--preview', default=''); c.add_argument('--streets', default=''); c.add_argument('--osm-buildings', dest='osm_buildings', default='')
 a = ap.parse_args()
 overview(a) if a.cmd == 'overview' else crop(a)

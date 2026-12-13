@@ -1,7 +1,8 @@
 // The walk of a GUGiK place: a random walk on the OpenStreetMap street graph (ODbL), endless, seeded (?route=).
 // At each intersection it picks the next street at random (never back the way it came, recent streets less likely,
-// `wander` trades exploring against coming back to the place's main square); corners are rounded (Catmull-Rom over
-// the resampled line, radius from `turnRate`) and the walk slows a little in them. It never turns round on screen:
+// `wander` trades exploring against coming back to the place's main square); corners are rounded (a moving average over
+// the resampled line, radius from `turnRate`) and the walk eases into a slower pace in them; heading and pace are
+// continuous in time, so turns read as one smooth curve. It never turns round on screen:
 // at a dead end or the edge of the data it cuts on motion (one frame) to the camera already travelling back into
 // the area, at the same speed; the cut is flagged so the page can flash the scan if `cutStyle` asks for it.
 
@@ -88,14 +89,17 @@ export function buildRoute(S: Streets, o: { foot?: boolean; seed: number; speed:
     for (let i = 1; i < L.length; i++) { const [ax, ay] = L[i - 1], [bx, by] = L[i], d = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.round(d)); for (let k = 1; k <= n; k++) rs.push([ax + (bx - ax) * (k / n), ay + (by - ay) * (k / n)]) }
     if (rs.length < 3) continue
     const sm = rs.map((_, i) => { let sx = 0, sy = 0, c = 0; for (let k = -win; k <= win; k++) { const j = Math.max(0, Math.min(rs.length - 1, i + k)); sx += rs[j][0]; sy += rs[j][1]; c++ } return [sx / c, sy / c] as [number, number] })
+    // speed per sample (slower in corners), then smoothed along the leg (±6 m) so the walk eases into and out of a
+    // turn instead of changing pace in 1 m steps
+    const vr = sm.map((_, i) => {
+      const a = sm[Math.max(0, i - 3)], b = sm[i], c2 = sm[Math.min(sm.length - 1, i + 3)]
+      const h1 = Math.atan2(b[1] - a[1], b[0] - a[0]), h2 = Math.atan2(c2[1] - b[1], c2[0] - b[0])
+      let dh = Math.abs(h2 - h1); if (dh > Math.PI) dh = 2 * Math.PI - dh
+      return o.speed * (1 - 0.35 * Math.min(1, dh / 0.6))
+    })
+    const vs = vr.map((_, i) => { let s = 0, c = 0; for (let k = -6; k <= 6; k++) { const j = i + k; if (j < 0 || j >= vr.length) continue; const w = 7 - Math.abs(k); s += vr[j] * w; c += w } return s / c })
     for (let i = 0; i < sm.length; i++) {
-      if (i > 0) {
-        const a = sm[Math.max(0, i - 3)], b = sm[i], c2 = sm[Math.min(sm.length - 1, i + 3)]
-        const h1 = Math.atan2(b[1] - a[1], b[0] - a[0]), h2 = Math.atan2(c2[1] - b[1], c2[0] - b[0])
-        let dh = Math.abs(h2 - h1); if (dh > Math.PI) dh = 2 * Math.PI - dh
-        const v = o.speed * (1 - 0.35 * Math.min(1, dh / 0.6))
-        time += Math.hypot(sm[i][0] - sm[i - 1][0], sm[i][1] - sm[i - 1][1]) / v
-      }
+      if (i > 0) time += Math.hypot(sm[i][0] - sm[i - 1][0], sm[i][1] - sm[i - 1][1]) / (0.5 * (vs[i] + vs[i - 1]))
       X.push(sm[i][0]); Y.push(sm[i][1]); Tm.push(time); C.push(i === 0 && X.length > 1 ? 1 : 0)
       // across a cut the clock keeps going at the same speed (no stop)
       if (i === 0 && X.length > 1) time += 1 / o.speed
@@ -104,16 +108,22 @@ export function buildRoute(S: Streets, o: { foot?: boolean; seed: number; speed:
   const n = X.length, x = Float32Array.from(X), y = Float32Array.from(Y), t = Float32Array.from(Tm), cut = Uint8Array.from(C), T = Math.max(1, time)
   const find = (tt: number) => { let lo = 0, hi = n - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (t[m] <= tt) lo = m; else hi = m - 1 } return lo }
   const legEnd = (i: number) => { let j = i + 1; while (j < n && !cut[j]) j++; return j - 1 }
+  const legStart = (i: number) => { let j = i; while (j > 0 && !cut[j]) j--; return j }
   return {
     x, y, t, cut, n, T,
     at(time) {
       const tt = ((time % T) + T) % T, i = find(tt), j = Math.min(n - 1, i + 1)
       const f = cut[j] || t[j] <= t[i] ? 0 : (tt - t[i]) / (t[j] - t[i])
       const px = x[i] + (x[j] - x[i]) * f, py = y[i] + (y[j] - y[i]) * f
-      // heading: averaged over the next 8 m of the same leg
-      const e = Math.min(legEnd(i), i + 8), s0 = Math.max(0, i - 2)
-      let dx = x[e] - x[s0], dy = y[e] - y[s0]
-      if (Math.hypot(dx, dy) < 0.5) { dx = x[Math.min(n - 1, i + 1)] - x[i]; dy = y[Math.min(n - 1, i + 1)] - y[i] }
+      // heading: from 2 m behind to 8 m ahead on the same leg, read at the fractional position (fi = i + f), so it
+      // turns continuously; reading it at whole samples made the gaze step once per metre (a judder in every turn)
+      const le = legEnd(i), ls = legStart(i), fi = i + f
+      const pt = (q: number): [number, number] => { q = Math.max(ls, Math.min(le, q)); const a = Math.floor(q), b = Math.min(le, a + 1), g = q - a; return [x[a] + (x[b] - x[a]) * g, y[a] + (y[b] - y[a]) * g] }
+      // each end is averaged over 2 m (box filter), so the turn rate itself ramps instead of stepping at samples
+      const avg = (c: number): [number, number] => { let sx = 0, sy = 0; for (let u = -1; u <= 1.001; u += 0.25) { const q = pt(c + u); sx += q[0]; sy += q[1] } return [sx / 9, sy / 9] }
+      const pa = avg(fi - 2), pb = avg(fi + 8)
+      let dx = pb[0] - pa[0], dy = pb[1] - pa[1]
+      if (Math.hypot(dx, dy) < 0.5) { dx = x[j] - x[i]; dy = y[j] - y[i] }
       const l = Math.hypot(dx, dy) || 1
       return { x: px, y: py, dx: dx / l, dy: dy / l, i }
     },

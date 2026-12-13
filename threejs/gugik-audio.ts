@@ -19,7 +19,7 @@ interface Kit {
   drip(p: V3, t: number): void; whistle(p: V3, t: number): void
 }
 
-export type PlaceSound = 'slask' | 'nowa-huta' | 'brodno' | 'lodz' | 'corbero'
+export type PlaceSound = 'slask' | 'nowa-huta' | 'brodno' | 'lodz' | 'corbero' | 'yoyogi' | 'tokyo-cathedral'
 
 const loopNoise = (ctx: AudioContext, sec = 4, smooth = 0) => { const n = ctx.sampleRate * sec, b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0); let v = 0; for (let i = 0; i < n; i++) { v = smooth * v + (1 - smooth) * (Math.random() * 2 - 1); d[i] = v * (smooth ? 1 / (1 - smooth) * 0.25 : 1) } const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; return s }
 
@@ -65,6 +65,13 @@ export class PlaceSoundscape {
       // the hum of the estate at night: one TV in one flat (50 Hz and its muffled voice band), wind round the slabs
       const tv = this.pick('windows') ?? [0, 15, 0]
       bed(tv, (d) => { const g = ctx.createGain(); g.gain.value = 0.006; g.connect(d); const o = ctx.createOscillator(); o.frequency.value = 50; o.connect(g); o.start(t); const v = ctx.createGain(); v.gain.value = 0.5; v.connect(g); const n = loopNoise(ctx, 4); const f = k.bp(700, 1.5, v); n.connect(f); n.start(t); lfoTo(v.gain, 3.1, 0.45) }, 0.3)
+    } else if (this.id === 'yoyogi') {
+      // wind in the suspension cables: an Aeolian hum, two slowly beating tones high over the roof; the city far off
+      bed([0, 30, 0], (d) => { const g = ctx.createGain(); g.gain.value = 0.006; g.connect(d); for (const f of [196, 197.3, 392.4]) { const o = ctx.createOscillator(); o.frequency.value = f; o.connect(g); o.start(t) } lfoTo(g.gain, 0.11, 0.005) }, 0.8)
+      bed(this.far(2.2, 600, 20), (d) => { const g = ctx.createGain(); g.gain.value = 0.02; g.connect(d); const n = loopNoise(ctx, 4, 0.96); n.connect(k.bp(160, 0.7, g, 'lowpass')); n.start(t) }, 1.2)
+    } else if (this.id === 'tokyo-cathedral') {
+      // a low organ-like drone from inside the steel shell (a fifth, slowly breathing)
+      bed([0, 12, 0], (d) => { const g = ctx.createGain(); g.gain.value = 0.012; g.connect(d); const f = k.bp(400, 0.7, g, 'lowpass'); for (const fr of [65.4, 98.0, 130.8]) { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = fr; o.connect(f); o.start(t) } lfoTo(g.gain, 0.05, 0.007) }, 1.6)
     } else if (this.id === 'corbero') {
       // a vault hum under the complex (two close low sines, slowly beating) and a fountain in a courtyard
       bed([0, -30, 0], (d) => { const g = ctx.createGain(); g.gain.value = 0.02; g.connect(d); for (const f of [61, 61.7, 122.3]) { const o = ctx.createOscillator(); o.frequency.value = f; o.connect(g); o.start(t) } lfoTo(g.gain, 0.04, 0.008) }, 1.4)
@@ -113,6 +120,26 @@ export class PlaceSoundscape {
       ['dog', 1.2, () => { const p = this.far(Math.random() * 6.3, 260, 2), out = k.place(p, 1); for (let i = 0; i < 2 + Math.random() * 3; i++) { const t0 = t + i * (0.35 + Math.random() * 0.3), e = k.env(k.bp(500, 3, out), t0, 0.01, 0.05, 0.06, 0.1), o = k.osc('sawtooth', 320, t0, 0.25, e); o.frequency.linearRampToValueAtTime(240, t0 + 0.15) } }],
       // mutation: knocking on the radiator pipes, travelling up (or down) through the floors of one slab
       ['pipes', 0.8, () => { const p = P('stairs'); if (!p) return; const up = Math.random() < 0.5, n = 6 + Math.floor(Math.random() * 6); for (let i = 0; i < n; i++) { const fl = up ? i : n - i, out = k.place([p[0], 1.5 + fl * 2.8, p[2]], 0.6); this.clank(out, t + i * 0.42, 0.06, 900 + Math.random() * 300) } }],
+    )
+    else if (this.id === 'yoyogi') R.push(
+      ['train', 0.6, () => { const out = k.place(this.far(2.2, 500, 5), 1.3); k.noise(t, 9, k.env(k.bp(220, 1, out, 'lowpass'), t, 3, 0.05, 2, 4)); for (let i = 0; i < 8; i++) this.thud(out, t + 2 + i * 0.6, 0.02, 120) }],
+      ['crow', 2, () => { const p = P('roofs'); if (p) this.caw(p, t) }],
+      ['cricket', 9, () => { const p = P('courts'); if (!p) return; const out = k.place(p, 0.1); for (let i = 0; i < 3; i++) { const t0 = t + i * 0.35; k.osc('sine', 4200 + Math.random() * 300, t0, 0.3, k.env(out, t0, 0.01, 0.01, 0.18, 0.08)) } }],
+      ['pool', 0.8, () => this.echoSteps([(Math.random() - 0.5) * 60, 2, (Math.random() - 0.5) * 60], t, 3)],
+      ['wind', 2, () => { const p = P('roofs'); if (p) k.whistle(p, t) }],
+      // mutation: a ghost of the stadium announcer, smeared in the empty hall; a cable twang
+      ['pa', 0.3, () => { const out = k.place([0, 15, 0], 2.4); let t0 = t; for (let i = 0; i < 5 + Math.random() * 6; i++) { const d = 0.15 + Math.random() * 0.3, e = k.env(k.bp(900, 2, out), t0, 0.03, 0.02, d, 0.2); k.osc('sawtooth', 150 + Math.random() * 40, t0, d + 0.3, k.bp(600 + Math.random() * 800, 3, e)); t0 += d + 0.1 } }],
+      ['twang', 0.5, () => { const p = P('roofs'); if (!p) return; const out = k.place(p, 1.2), f = 110 + Math.random() * 60; k.osc('sawtooth', f, t, 3, k.env(k.bp(f * 3, 6, out), t, 0.005, 0.03, 0.05, 2.5)) }],
+    )
+    else if (this.id === 'tokyo-cathedral') R.push(
+      // the stainless steel shell ticks and pings as it cools; wind in the cross-shaped skylight; a distant temple bell
+      ['ping', 3, () => { const p = P('roofs'); if (!p) return; const out = k.place(p, 0.8); this.clank(out, t, 0.02, 2400 + Math.random() * 1500) }],
+      ['skylight', 1.5, () => k.whistle([0, 38, 0], t)],
+      ['bell', 0.25, () => this.bell(this.far(Math.random() * 6.3, 500, 10), t, 110)],
+      ['crow', 1.5, () => { const p = P('roofs'); if (p) this.caw(p, t) }],
+      ['drip', 4, () => { const p = P('drips'); if (p) k.drip(p, t) }],
+      // mutation: a choir-like breath inside the nave, unintelligible
+      ['choir', 0.4, () => { const out = k.place([0, 10, 0], 2.2); for (const f of [220, 277, 330]) { const e = k.env(k.bp(900, 1, out), t, 2.5, 0.008, 2, 3); k.noise(t, 7.5, k.bp(f * 2, 18, e)) } }],
     )
     else if (this.id === 'corbero') R.push(
       // a slow mechanical lock turning somewhere deep: ratchet clicks, then a heavy bolt
