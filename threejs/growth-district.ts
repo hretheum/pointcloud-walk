@@ -55,7 +55,7 @@ export class Cloud {
   }
 }
 
-export interface CloudU { uFloor?: { value: number }; uPtK?: { value: number }; uDenseD?: { value: number }; uGain: { value: number }; uScanO: { value: number[] }; uScanR: { value: number }; uVel: { value: number[] }; uFogK: { value: number }; uPx: { value: number } }
+export interface CloudU { uKeep?: { value: number }; uFarK?: { value: number }; uOpenK?: { value: number }; uFloor?: { value: number }; uPtK?: { value: number }; uDenseD?: { value: number }; uGain: { value: number }; uScanO: { value: number[] }; uScanR: { value: number }; uVel: { value: number[] }; uFogK: { value: number }; uPx: { value: number } }
 /** the wheel's motion: centre, axis, rim angle, gondola swing amplitude and the loop clock (radians) */
 export interface WheelU { uWC: { value: number[] }; uWAx: { value: number[] }; uTh: { value: number }; uSw: { value: number }; uT: { value: number } }
 
@@ -73,12 +73,16 @@ vec3 wheelMove(vec3 p) {
   return p;
 }`
 const CLOUD_VERT = (streak: boolean, wheel = false, dense = false) => /* glsl */ `
-attribute vec3 col; ${streak ? 'attribute float aEnd;' : ''}
+attribute vec3 col; attribute float aR; ${streak ? 'attribute float aEnd;' : ''}
 ${wheel ? WHEEL_GLSL : ''}
-uniform float uGain; uniform float uPtK; uniform float uDenseD; uniform float uFloor; uniform vec3 uScanO; uniform float uScanR; uniform vec3 uVel; uniform float uFogK; uniform float uPx;
+uniform float uGain; uniform float uPtK; uniform float uDenseD; uniform float uFloor; uniform float uKeep; uniform float uFarK; uniform float uOpenK; uniform vec3 uScanO; uniform float uScanR; uniform vec3 uVel; uniform float uFogK; uniform float uPx;
 uniform vec3 uLP[4]; uniform vec3 uLC[4]; uniform float uLK[4];
 varying vec3 vC;
 void main() {
+  // in-place quality tiers: a point is drawn when its fixed rank is under the tier's keep (1 = everything, as built),
+  // with the far ring and the open ground thinned harder
+  float rr = length(position.xz), imp = rr > 75.0 ? uFarK : (position.y < 0.3 && (rr < 29.0 || rr > 49.0) ? uOpenK : 1.0);
+  if (aR >= uKeep * imp) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vC = vec3(0.0); return; }
   vec3 p = ${wheel ? 'wheelMove(position)' : 'position'} ${streak ? '- uVel * aEnd' : ''};
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   float d = -mv.z;
@@ -107,10 +111,14 @@ export function cloudObjects(cl: Cloud, U: KitU, CU: CloudU, streakEvery: number
  */
 export function cloudChunk(cl: Cloud, U: KitU, CU: CloudU, from: number, to: number, streakEvery: number, WU?: WheelU, dense = false, streakTo = to) {
   const fade = { value: 1 }
-  const uniforms = { uPtK: { value: 1 }, uDenseD: { value: 14 }, uFloor: { value: 0 }, ...CU, uLP: U.uLP, uLC: U.uLC, uLK: U.uLK, ...(WU ?? {}), uFade: fade }
+  const uniforms = { uPtK: { value: 1 }, uDenseD: { value: 14 }, uFloor: { value: 0 }, uKeep: { value: 1 }, uFarK: { value: 1 }, uOpenK: { value: 1 }, ...CU, uLP: U.uLP, uLC: U.uLC, uLK: U.uLK, ...(WU ?? {}), uFade: fade }
   const mat = (streak: boolean) => new ShaderMaterial({ transparent: true, depthWrite: false, depthTest: true, blending: AdditiveBlending, uniforms, vertexShader: CLOUD_VERT(streak, !!WU, dense).replace('varying vec3 vC;', 'varying vec3 vC; uniform float uFade;').replace('gl_Position = projectionMatrix * mv;', 'vC *= uFade; gl_Position = projectionMatrix * mv;'), fragmentShader: CLOUD_FRAG(streak) })
   const g = new BufferGeometry()
   g.setAttribute('position', new Float32BufferAttribute(cl.P.slice(from * 3, to * 3), 3)); g.setAttribute('col', new Float32BufferAttribute(cl.C.slice(from * 3, to * 3), 3))
+  // a fixed rank per point (a hash of its index, no random stream) for in-place thinning
+  const rank = (i: number) => { const x = Math.sin(i * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x) }
+  const R = new Float32Array(to - from); for (let i = 0; i < R.length; i++) R[i] = rank(from + i)
+  g.setAttribute('aR', new Float32BufferAttribute(R, 1))
   if (WU && cl.T) {
     const n = to - from, tg = new Float32Array(n * 4), ph = new Float32Array(n)
     for (let i = 0; i < n; i++) { const k = from + i; for (let j = 0; j < 4; j++) tg[i * 4 + j] = cl.T[k * 5 + j]; ph[i] = cl.T[k * 5 + 4] }
@@ -119,10 +127,10 @@ export function cloudChunk(cl: Cloud, U: KitU, CU: CloudU, from: number, to: num
   const objs: Object3D[] = [new Points(g, mat(false))]
   if (streakEvery > 0) {
     const first = Math.ceil(from / streakEvery) * streakEvery, n = Math.max(0, Math.ceil((Math.min(to, streakTo) - first) / streakEvery))
-    const P = new Float32Array(n * 6), C = new Float32Array(n * 6), E = new Float32Array(n * 2)
-    for (let i = 0; i < n; i++) { const j = first + i * streakEvery; for (let k = 0; k < 3; k++) { P[i * 6 + k] = P[i * 6 + 3 + k] = cl.P[j * 3 + k]; C[i * 6 + k] = C[i * 6 + 3 + k] = cl.C[j * 3 + k] } E[i * 2 + 1] = 1 }
+    const P = new Float32Array(n * 6), C = new Float32Array(n * 6), E = new Float32Array(n * 2), RR = new Float32Array(n * 2)
+    for (let i = 0; i < n; i++) { const j = first + i * streakEvery; for (let k = 0; k < 3; k++) { P[i * 6 + k] = P[i * 6 + 3 + k] = cl.P[j * 3 + k]; C[i * 6 + k] = C[i * 6 + 3 + k] = cl.C[j * 3 + k] } E[i * 2 + 1] = 1; RR[i * 2] = RR[i * 2 + 1] = rank(j) }
     const lg = new BufferGeometry()
-    lg.setAttribute('position', new Float32BufferAttribute(P, 3)); lg.setAttribute('col', new Float32BufferAttribute(C, 3)); lg.setAttribute('aEnd', new Float32BufferAttribute(E, 1))
+    lg.setAttribute('position', new Float32BufferAttribute(P, 3)); lg.setAttribute('col', new Float32BufferAttribute(C, 3)); lg.setAttribute('aEnd', new Float32BufferAttribute(E, 1)); lg.setAttribute('aR', new Float32BufferAttribute(RR, 1))
     objs.push(new LineSegments(lg, mat(true)))
   }
   for (const o of objs) o.frustumCulled = false
