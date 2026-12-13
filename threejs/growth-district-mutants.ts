@@ -46,7 +46,7 @@ void main() {
   gl_Position = projectionMatrix * mv;
 }`
 
-export function districtMutants(spots: Spot[], rand: () => number, uPx: { value: number }, o: { maxWin?: number; eyeK?: number } = {}) {
+export function districtMutants(spots: Spot[], rand: () => number, uPx: { value: number }, o: { maxWin?: number; eyeK?: number; firstCool?: number[] } = {}) {
   const maxWin = o.maxWin ?? 45
   const S = shapes(), objs: Object3D[] = []
   // three slots that can be on stage at once (two windows or balconies, one in the street)
@@ -83,7 +83,7 @@ export function districtMutants(spots: Spot[], rand: () => number, uPx: { value:
       fragmentShader: 'uniform float uHeat; varying float vA; varying float vRim; varying float vOut; void main(){ if (vOut > 0.5 || vA < 0.01) discard; vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0; if (r > 1.0) discard; float core = exp(-r * r * 9.0), glow = exp(-r * 3.0) * 0.45; gl_FragColor = vec4((vec3(1.0, 0.66, 0.3) * core * 1.5 + vec3(1.0, 0.3, 0.05) * glow) * vA * uHeat * vRim, 1.0); }' }))
     for (const o of [back, dark, rimP, eyes]) { o.frustumCulled = false; objs.push(o) }
     back.renderOrder = 6; dark.renderOrder = 7; rimP.renderOrder = 8; eyes.renderOrder = 9
-    return { U, EU, back, kind: i === 2 ? 'street' : 'window', spot: null as Spot | null, t: 0, dur: 0, watched: 0, gone: true, cool: 1 + i * 2.5, seed: rand() * 50, out: 0 }
+    return { U, EU, back, kind: i === 2 ? 'street' : 'window', spot: null as Spot | null, t: 0, dur: 0, watched: 0, gone: true, cool: o.firstCool?.[i] ?? 1 + i * 2.5, seed: rand() * 50, out: 0 }
   })
   const v = new Vector3(), q = new Vector3(), lastFwd = new Vector3(0, 0, -1)
   let turn = 0

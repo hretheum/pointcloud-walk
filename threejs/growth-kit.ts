@@ -474,7 +474,7 @@ export interface KitStage {
 
 /** mounts a direction: `setup` builds once and returns update(phase, props), called before each frame */
 export function mountKit(
-  canvas: HTMLCanvasElement, getProps: () => Props, opts: { capture?: boolean; background?: number },
+  canvas: HTMLCanvasElement, getProps: () => Props, opts: { capture?: boolean; background?: number; t0?: () => number },
   setup: (s: KitStage) => (phase: number, props: Props) => void,
 ): FormEngine | null {
   let renderer: WebGLRenderer
@@ -523,7 +523,9 @@ export function mountKit(
     update(phase, props)
     renderer.render(scene, st.camera)
   }
-  let paused = false, raf = 0, disposed = false, tAcc = 0, last = performance.now()
+  // a page may start its clock elsewhere in the loop (t0, seconds, read after setup); renderAt is offset by the same
+  const t0 = opts.t0 ? opts.t0() : 0
+  let paused = false, raf = 0, disposed = false, tAcc = t0, last = performance.now()
   const tick = () => {
     if (disposed) return
     const now = performance.now()
@@ -541,7 +543,7 @@ export function mountKit(
       scene.traverse((o) => { const m = o as unknown as { geometry?: BufferGeometry; material?: { dispose(): void } }; m.geometry?.dispose(); m.material?.dispose() })
       renderer.dispose()
     },
-    renderAt(t) { draw(t) },
+    renderAt(t) { draw(t + t0) },
     loop() { return getProps().loop || 10 },
   }
 }
