@@ -105,4 +105,19 @@ export const PLACES: Record<string, PlaceCfg> = {
     credit: 'TMG 2024 airborne LiDAR, sheet 09LD0755',
     source: 'Data: Tokyo Metropolitan Government, Digital Service Bureau (東京都デジタルサービス局), CC BY 4.0 · 2024 airborne LiDAR',
   },
+  cumbernauld: {
+    id: 'cumbernauld', name: 'Cumbernauld Town Centre, Scotland', label: 'The Cumbernauld Town Centre megastructure as a point cloud from the Scottish Government airborne lidar',
+    // grey board-marked concrete decks, ribbon windows of shuttered units, a cold Scottish night
+    wall: [0.4, 0.41, 0.42], roofC: [0.18, 0.19, 0.2], groundC: [0.13, 0.13, 0.14], vegC: [0.04, 0.09, 0.04], rgbMix: 0.25,
+    storey: 3.4, pitch: 3.0, winW: 2.6, winH: 1.3, sill: 1.0, plinth: 0.8, arch: 0, joints: [6.0, 3.4],
+    path: [[-40, -40], [40, -40], [40, 40], [-40, 40]], square: [40, 20], routeC: [20, 10], routeR: 140, foot: true,
+    ground: { road: 'asphalt', walk: 'slabs', sett: [0.18, 0.17, 0.16], asphalt: [0.11, 0.11, 0.12], slab: [0.18, 0.18, 0.18], kerb: [0.28, 0.28, 0.28] },
+    eye: 3.2, ahead: 30, lean: 0.1, tallEye: 6,
+    defaults: {
+      desktop: { gain: 0.85, light: 2.5, decay: 2, facade: 2, ambient: 0.6, veins: 2.5, eye: 12, tilt: -13, scan: 2, plants: 2.5, veg: 1 },
+      phone: { gain: 0.9, light: 2.5, decay: 2, facade: 1.4, ambient: 0.6, veins: 1.8, eye: 9, tilt: -12, scan: 2, plants: 2, veg: 1 },
+    },
+    credit: 'Lidar for Scotland Phase 3, tile NS7574',
+    source: 'Contains public sector information licensed under the Open Government Licence v3.0 · Lidar for Scotland Phase 3, Crown copyright Scottish Government, SEPA and Fugro (2020)',
+  },
 }

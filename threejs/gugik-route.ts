@@ -23,10 +23,13 @@ export interface Route {
   cutBetween(t0: number, t1: number): boolean
 }
 
-export function buildRoute(S: Streets, o: { foot?: boolean; seed: number; speed: number; turnRate: number; wander: number; square: [number, number]; lenM?: number; inside: (x: number, y: number) => boolean }): Route {
+export function buildRoute(S: Streets, o: { foot?: boolean; seed: number; speed: number; turnRate: number; wander: number; square: [number, number]; lenM?: number; inside: (x: number, y: number) => boolean; solid?: (x: number, y: number) => boolean }): Route {
   const rand = seeded(o.seed)
   // the drivable graph: adjacency from the route-eligible edges
-  const E = S.edges.filter((e) => (DRIVE.has(e.hw) || (o.foot && (e.hw === 'footway' || e.hw === 'path' || e.hw === 'steps'))) && e.pts.length >= 2 && e.pts.some(([x, y]) => o.inside(x, y)))
+  // a street that runs through a building for more than 2 m (a gate passage, a tunnel under a block) is left out:
+  // the scan has no archway, so the camera would fly through a wall
+  const through = (e: StreetEdge) => { if (!o.solid) return false; let run = 0; for (let i = 1; i < e.pts.length; i++) { const [ax, ay] = e.pts[i - 1], [bx, by] = e.pts[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.5)); for (let k = 0; k < n; k++) { if (o.solid(ax + (bx - ax) * (k / n), ay + (by - ay) * (k / n))) { run += Math.hypot(bx - ax, by - ay) / n; if (run > 2) return true } else run = 0 } } return false }
+  const E = S.edges.filter((e) => (DRIVE.has(e.hw) || (o.foot && (e.hw === 'footway' || e.hw === 'path' || e.hw === 'steps'))) && e.pts.length >= 2 && e.pts.some(([x, y]) => o.inside(x, y)) && !through(e))
   const adj = new Map<number, number[]>()
   E.forEach((e, i) => { for (const v of [e.a, e.b]) (adj.get(v) ?? adj.set(v, []).get(v)!).push(i) })
   // keep the largest connected part
@@ -73,7 +76,9 @@ export function buildRoute(S: Streets, o: { foot?: boolean; seed: number; speed:
     const w = out.map((k) => {
       const nb = E[k].a === to ? E[k].b : E[k].a, dd = (dSq(nb) - dSq(to)) / 60
       const r = recent.lastIndexOf(k), rec = r < 0 ? 1 : 0.12 + 0.08 * (recent.length - r)
-      return rec * Math.exp(dd * (o.wander - 0.5) * 3) * (0.6 + rand() * 0.8)
+      // a dead end means a cut (the walk turns round off screen), so it is chosen only rarely
+      const far = E[k].pts[E[k].a === to ? E[k].pts.length - 1 : 0], dead = !o.inside(far[0], far[1]) || !(adj.get(nb) ?? []).some((q) => q !== k && ok(q)) ? 0.05 : 1
+      return dead * rec * Math.exp(dd * (o.wander - 0.5) * 3) * (0.6 + rand() * 0.8)
     })
     let sum = w.reduce((p, q) => p + q, 0), r = rand() * sum, k = 0
     while (k < out.length - 1 && (r -= w[k]) > 0) k++

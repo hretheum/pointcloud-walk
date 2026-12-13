@@ -19,7 +19,7 @@ interface Kit {
   drip(p: V3, t: number): void; whistle(p: V3, t: number): void
 }
 
-export type PlaceSound = 'slask' | 'nowa-huta' | 'brodno' | 'lodz' | 'corbero' | 'yoyogi' | 'tokyo-cathedral'
+export type PlaceSound = 'slask' | 'nowa-huta' | 'brodno' | 'lodz' | 'corbero' | 'yoyogi' | 'tokyo-cathedral' | 'cumbernauld'
 
 const loopNoise = (ctx: AudioContext, sec = 4, smooth = 0) => { const n = ctx.sampleRate * sec, b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0); let v = 0; for (let i = 0; i < n; i++) { v = smooth * v + (1 - smooth) * (Math.random() * 2 - 1); d[i] = v * (smooth ? 1 / (1 - smooth) * 0.25 : 1) } const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; return s }
 
@@ -65,6 +65,10 @@ export class PlaceSoundscape {
       // the hum of the estate at night: one TV in one flat (50 Hz and its muffled voice band), wind round the slabs
       const tv = this.pick('windows') ?? [0, 15, 0]
       bed(tv, (d) => { const g = ctx.createGain(); g.gain.value = 0.006; g.connect(d); const o = ctx.createOscillator(); o.frequency.value = 50; o.connect(g); o.start(t); const v = ctx.createGain(); v.gain.value = 0.5; v.connect(g); const n = loopNoise(ctx, 4); const f = k.bp(700, 1.5, v); n.connect(f); n.start(t); lfoTo(v.gain, 3.1, 0.45) }, 0.3)
+    } else if (this.id === 'cumbernauld') {
+      // the A80 motorway far off: a steady low hiss of tyres; wind pressing through the concrete decks
+      bed(this.far(-1.2, 450, 5), (d) => { const g = ctx.createGain(); g.gain.value = 0.025; g.connect(d); const n = loopNoise(ctx, 4, 0.9); n.connect(k.bp(700, 0.6, g)); n.start(t); lfoTo(g.gain, 0.03, 0.01) }, 1.1)
+      bed([0, 8, 0], (d) => { const g = ctx.createGain(); g.gain.value = 0.01; g.connect(d); const n = loopNoise(ctx, 4, 0.97); const f = k.bp(260, 2.5, g); n.connect(f); n.start(t); lfoTo(f.frequency, 0.07, 80); lfoTo(g.gain, 0.17, 0.008) }, 1.0)
     } else if (this.id === 'yoyogi') {
       // wind in the suspension cables: an Aeolian hum, two slowly beating tones high over the roof; the city far off
       bed([0, 30, 0], (d) => { const g = ctx.createGain(); g.gain.value = 0.006; g.connect(d); for (const f of [196, 197.3, 392.4]) { const o = ctx.createOscillator(); o.frequency.value = f; o.connect(g); o.start(t) } lfoTo(g.gain, 0.11, 0.005) }, 0.8)
@@ -120,6 +124,17 @@ export class PlaceSoundscape {
       ['dog', 1.2, () => { const p = this.far(Math.random() * 6.3, 260, 2), out = k.place(p, 1); for (let i = 0; i < 2 + Math.random() * 3; i++) { const t0 = t + i * (0.35 + Math.random() * 0.3), e = k.env(k.bp(500, 3, out), t0, 0.01, 0.05, 0.06, 0.1), o = k.osc('sawtooth', 320, t0, 0.25, e); o.frequency.linearRampToValueAtTime(240, t0 + 0.15) } }],
       // mutation: knocking on the radiator pipes, travelling up (or down) through the floors of one slab
       ['pipes', 0.8, () => { const p = P('stairs'); if (!p) return; const up = Math.random() < 0.5, n = 6 + Math.floor(Math.random() * 6); for (let i = 0; i < n; i++) { const fl = up ? i : n - i, out = k.place([p[0], 1.5 + fl * 2.8, p[2]], 0.6); this.clank(out, t + i * 0.42, 0.06, 900 + Math.random() * 300) } }],
+    )
+    else if (this.id === 'cumbernauld') R.push(
+      ['walkway', 1.6, () => { const p = P('arcades') ?? P('stairs'); if (p) this.echoSteps([p[0], p[1] + 5, p[2]], t, 4 + Math.floor(Math.random() * 5)) }],
+      ['wind', 3, () => { const p = P('windows'); if (p) k.whistle(p, t) }],
+      // shuttered units: a loose sign flapping, a rattling roller shutter
+      ['sign', 1.4, () => { const p = P('stairs'); if (!p) return; const out = k.place(p, 0.5); for (let i = 0; i < 3 + Math.random() * 6; i++) { const t0 = t + i * (0.15 + Math.random() * 0.25); k.noise(t0, 0.04, k.env(k.bp(800 + Math.random() * 400, 2, out), t0, 0.002, 0.04, 0.01, 0.05)) } }],
+      ['shutter', 0.8, () => { const p = P('stairs'); if (!p) return; const out = k.place(p, 0.6); for (let i = 0; i < 12; i++) this.clank(out, t + i * 0.05 + Math.random() * 0.02, 0.012, 600 + Math.random() * 300) }],
+      ['gull', 1, () => { const p = P('roofs'); if (!p) return; const out = k.place(p, 0.6); for (let i = 0; i < 3; i++) { const t0 = t + i * 0.4, o = k.osc('sawtooth', 1200, t0, 0.35, k.env(k.bp(1800, 2, out), t0, 0.02, 0.025, 0.15, 0.1)); o.frequency.linearRampToValueAtTime(800, t0 + 0.3) } }],
+      ['drip', 8, () => { const p = P('drips'); if (p) k.drip(p, t) }],
+      // mutation: something moving along the upper decks, heavy steps walking from one end overhead to the other
+      ['decks', 0.5, () => { const a = P('roofs'), b = P('roofs'); if (!a || !b) return; for (let i = 0; i < 10; i++) { const f = i / 9, out = k.place([a[0] + (b[0] - a[0]) * f, Math.max(a[1], b[1]) + 1, a[2] + (b[2] - a[2]) * f], 0.8); this.thud(out, t + i * 0.7, 0.08, 85) } }],
     )
     else if (this.id === 'yoyogi') R.push(
       ['train', 0.6, () => { const out = k.place(this.far(2.2, 500, 5), 1.3); k.noise(t, 9, k.env(k.bp(220, 1, out, 'lowpass'), t, 3, 0.05, 2, 4)); for (let i = 0; i < 8; i++) this.thud(out, t + 2 + i * 0.6, 0.02, 120) }],

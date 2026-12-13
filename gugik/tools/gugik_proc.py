@@ -89,7 +89,19 @@ def crop(a):
                 cr = ((yi > py) != (yj > py)) & (px < (xj - xi) * (py - yi) / ((yj - yi) if yj != yi else 1e-9) + xi)
                 ins ^= cr; j = i
             idx = np.nonzero(m)[0][ins]; inb[idx] = True
-        c = c.copy(); c[ng & inb] = 6; c[ng & ~inb] = 5
+        # buildings missing from OSM: 2 m cells whose non-ground points are high above the ground and flat (roofs)
+        gx = np.floor(lx / 2).astype(np.int64); gy = np.floor(ly / 2).astype(np.int64); key = (gx + 10000) * 20011 + (gy + 10000)
+        gmin = {}
+        gm = ~ng
+        if gm.any():
+            kg, zg = key[gm], z[gm]; o = np.argsort(kg); kk, idx0 = np.unique(kg[o], return_index=True); mins = np.minimum.reduceat(zg[o], idx0); gmin = dict(zip(kk.tolist(), mins.tolist()))
+        zfloor = np.percentile(z[gm], 5) if gm.any() else z.min()
+        kn = key[ng]; o = np.argsort(kn); kk, i0, cnt = np.unique(kn[o], return_index=True, return_counts=True)
+        zs = z[ng][o]; mean = np.add.reduceat(zs, i0) / cnt; sq = np.add.reduceat(zs * zs, i0) / cnt; sd = np.sqrt(np.maximum(0, sq - mean * mean))
+        grd = np.array([gmin.get(k_, zfloor) for k_ in kk.tolist()])
+        flat = (sd < 0.45) & (mean - grd > 2.5) & (cnt >= 3)
+        flatk = set(kk[flat].tolist()); isflat = np.zeros(len(x), bool); isflat[np.nonzero(ng)[0]] = np.isin(kn, list(flatk))
+        c = c.copy(); bmask = ng & (inb | isflat); c[bmask] = 6; c[ng & ~bmask] = 5
     keep = np.isin(c, [2, 3, 4, 5, 6])   # drop noise (7), water (9), unclassified (1) and the rest
     if a.keep_unclassified: keep |= (c == 1)
     x, y, z, c, rgb = x[keep] - E, y[keep] - Nc, z[keep], c[keep], rgb[keep]

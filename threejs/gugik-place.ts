@@ -246,7 +246,9 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Str
     let routeSeed = P.route
     if (S && !routeSeed) { routeSeed = 1 + Math.floor(Math.random() * 99998); if (!opts.capture) { const q = new URLSearchParams(location.search); q.set('route', String(routeSeed)); history.replaceState(null, '', '?' + q.toString()) } P.route = routeSeed }
     const half = -ox
-    const route = S ? buildRoute(S, { foot: cfg.foot, seed: routeSeed, speed: P.speed, turnRate: P.turnRate, wander: P.wander, square: cfg.square ?? [0, 0], inside: (x, y) => Math.abs(x) < half - 12 && Math.abs(y) < half - 12 && Math.hypot(x - (cfg.routeC ?? [0, 0])[0], y - (cfg.routeC ?? [0, 0])[1]) < (cfg.routeR ?? 1e9) }) : null
+    const route = S ? buildRoute(S, { foot: cfg.foot, seed: routeSeed, speed: P.speed, turnRate: P.turnRate, wander: P.wander, square: cfg.square ?? [0, 0], solid: (x, y) => isB(Math.floor((x - ox) / cell), Math.floor((y - oy) / cell)), inside: (x, y) => Math.abs(x) < half - 12 && Math.abs(y) < half - 12 && Math.hypot(x - (cfg.routeC ?? [0, 0])[0], y - (cfg.routeC ?? [0, 0])[1]) < (cfg.routeR ?? 1e9) }) : null
+    // capture only: the grids, the (shifted) street graph and the walk, for offline checks of the path against the scan
+    if (opts.capture) (window as unknown as { __gugikGrid: unknown }).__gugikGrid = { G, cell, ox, oy, roof: Array.from(D.roof), edges: S ? S.edges.map((e) => ({ hw: e.hw, pts: e.pts })) : [], route: route ? { x: Array.from(route.x), y: Array.from(route.y), t: Array.from(route.t), cut: Array.from(route.cut) } : null }
     // distance to the streets (or the drawn path) on the grid, for densities and placement
     const sdist = new Float32Array(G * G).fill(1e6)
     {
@@ -492,7 +494,11 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Str
       fillMesh(ember, Ue, { mode: 'add', pop: 0, depth: true }), strandMesh(net, U, { lit: 0.4, fog: 0.013, depth: true }), dotPoints(net, U, { size: 1.5, depth: true, fog: 0.02 }),
       strandMesh(plants, U, { lit: 0.4, fog: 0.013, depth: true }), ...M.objs,
     ]
-    if (new URLSearchParams(location.search).get('top')) { const pk2 = new Sketch(); if (S) { for (const e of S.edges) pk2.line(e.pts.map(([x, y]) => W(x, y, 30)), -1, -1, 2, 2, e.hw === 'footway' || e.hw === 'path' ? [0, 0.6, 1] : [1, 0.9, 0], 1) } else pk2.line([...path, path[0]].map(([x, y]) => W(x, y, groundAt(x, y) + 1)), -1, -1, 3, 3, [1, 0.9, 0], 1); objs.push(strandMesh(pk2, U, { lit: 1 })) }
+    if (new URLSearchParams(location.search).get('top')) { const pk2 = new Sketch(); if (S) { for (const e of S.edges) pk2.line(e.pts.map(([x, y]) => W(x, y, 30)), -1, -1, 2, 2, e.hw === 'footway' || e.hw === 'path' ? [0, 0.6, 1] : [1, 0.9, 0], 1) } else pk2.line([...path, path[0]].map(([x, y]) => W(x, y, groundAt(x, y) + 1)), -1, -1, 3, 3, [1, 0.9, 0], 1)
+      // debug: ?top=1&start=S&topn=N also draws the walk from sample S for N metres (magenta), a dot every 10 m
+      const q0 = new URLSearchParams(location.search), s0 = Number(q0.get('start') ?? -1), nn = Number(q0.get('topn') ?? 0)
+      if (route && s0 >= 0 && nn > 0) { const pts: V3[] = []; for (let k = s0; k < Math.min(route.n, s0 + nn); k++) pts.push(W(route.x[k], route.y[k], 31)); pk2.line(pts, -1, -1, 4, 4, [1, 0.1, 0.9], 1); for (let k = 0; k < pts.length; k += 10) pk2.line([pts[k], [pts[k][0] + 1.5, 31, pts[k][2]]], -1, -1, 6, 6, [1, 1, 1], 1) }
+      objs.push(strandMesh(pk2, U, { lit: 1 })) }
     for (const o of objs) { o.frustumCulled = false; st.scene.add(o) }
     // in-place tier switching: point layers are decimated by a draw range (their order is already random), the pixel
     // budget, far fog and smoulder follow the tier; camera, route, audio and the viewer's knobs keep running untouched
