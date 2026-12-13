@@ -157,7 +157,7 @@ const MOON = [-0.45, 0.75, 0.48]
 export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Streets | null = null) {
   return (canvas: HTMLCanvasElement, getProps: () => Props, opts: { capture?: boolean } = {}) => mountKit(canvas, getProps, { ...opts, background: 0x010204 }, (st) => {
     const T0 = performance.now()
-    const P = getProps(), rand = makeRand(P.seed), PR = PROF[profId], small = !isDesktop(profId)
+    const P = getProps(), rand = makeRand(P.seed), PR = PROF[profId], small = !isDesktop(profId), lite = D.hdr.lod === 'first' ? 0.2 : 1
     st.setBudget(PR.maxPr, PR.mpx)
     const cam = st.persp(55, PR.hfov)
     const U = st.U
@@ -319,7 +319,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
     // facade budget: dense where a street passes close, thinner elsewhere, scaled to the device's point budget
     const wallN = new Map<Wall, number>(); let wallSum = 0
     for (const w of walls) { const wd = pathD(w.x, w.y), n = cell * (w.h1 - w.h0) * dens * (wd < 70 ? 0.4 + 5 * Math.exp(-wd / 10) : 0.3); wallN.set(w, n); wallSum += n }
-    const wallK = Math.min(1, (small ? 0.7e6 : 2.6e6) * Math.min(1.6, P.facade) / Math.max(1, wallSum))
+    const wallK = Math.min(1, (small ? 0.7e6 : 2.6e6) * lite * Math.min(1.6, P.facade) / Math.max(1, wallSum))
     for (const w of walls) {
       const tx = -w.ny, ty = w.nx, H = w.h1 - w.h0
       const fs = (Math.round(w.x * w.nx + w.y * w.ny) * 7.13) % 100
@@ -382,7 +382,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
 
     // ---- vegetation: trees found as local maxima of the high vegetation, shrubs and grass from the low classes
     const plants = new Sketch(), flora = new Flora(plants, rand)
-    const pk = P.plants * PR.flora
+    const pk = P.plants * PR.flora * (lite < 1 ? 0.35 : 1)
     const TC = 3, TG = Math.ceil((G * cell) / TC), tH = new Float32Array(TG * TG), tX = new Float32Array(TG * TG), tY = new Float32Array(TG * TG)
     const low: [number, number, number][] = []
     for (let i = 0; i < D.n; i++) {
@@ -420,7 +420,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
     for (const t of seeds) gn.push({ p: W(t.x, t.y, groundAt(t.x, t.y) + 0.05), parent: -1, d: 0, kids: 0 })
     const flatG = (p: V3): V3 => [p[0], groundAt(p[0], -p[2]) + 0.05, p[2]]
     const ga: V3[] = []
-    for (let i = 0; i < 1800 * P.veins * PR.flora; i++) { const [px, py] = alongR(), a = rand() * TAU, r = Math.sqrt(rand()) * 40, x = px + Math.cos(a) * r, y = py + Math.sin(a) * r; if (x < ox || y < oy || x > -ox || y > -oy || isB(Math.floor((x - ox) / cell), Math.floor((y - oy) / cell))) continue; ga.push(W(x, y, groundAt(x, y) + 0.05)) }
+    for (let i = 0; i < 1800 * P.veins * PR.flora * (lite < 1 ? 0.3 : 1); i++) { const [px, py] = alongR(), a = rand() * TAU, r = Math.sqrt(rand()) * 40, x = px + Math.cos(a) * r, y = py + Math.sin(a) * r; if (x < ox || y < oy || x > -ox || y > -oy || isB(Math.floor((x - ox) / cell), Math.floor((y - oy) / cell))) continue; ga.push(W(x, y, groundAt(x, y) + 0.05)) }
     colonize(gn, 0, ga, { infl: 7, kill: 1.0, step: 0.8, iters: 420, wobble: 0.5, rand, flat: flatG })
     smoothTree(gn, 2, flatG)
     const gnM = meander(gn, { amp: 0.55, freq: 0.6, sub: 2, kink: 0.05, rand, keep: flatG, seed: 3 })
@@ -481,7 +481,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
     // ground micro-detail streamed in tiles round the camera
     const GT = S && cfg.ground && P.grain > 0 ? groundTiles(S, cfg.ground, groundAt, (x, y) => isB(Math.floor((x - ox) / cell), Math.floor((y - oy) / cell)), DB) : null
     const tiles = new Map<string, Object3D[]>()
-    const gDens = (small ? 70 : 170) * P.grain, tileR = small ? 2 : 3
+    const gDens = (small ? 70 : 170) * P.grain * (lite < 1 ? 0.4 : 1), tileR = small ? 2 : 3
     const streamTiles = (px: number, py: number, budget: number) => {
       if (!GT) return
       const ctx = Math.floor(px / GT.TILE), cty = Math.floor(py / GT.TILE)
