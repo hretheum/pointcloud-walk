@@ -196,14 +196,16 @@ export function districtMutants(spots: Spot[], rand: () => number, uPx: { value:
     const focal = (cam as unknown as { projectionMatrix: { elements: number[] } }).projectionMatrix.elements[5] * 0.5 * (window.innerHeight || 900)
     slots.forEach((s, k) => {
       s.EU.uFocal.value = focal; s.EU.uHeat.value = heat; s.EU.uT.value = phase * loopS
-      const it = items.find((o) => o.slot === k && ((phase - o.start) % 1 + 1) % 1 * loopS < o.dur)
+      const it = items.find((o) => o.slot === k && ((phase - o.start) % 1 + 1) % 1 * loopS < o.dur) as (ReturnType<typeof plan>[number] & { scale?: number; heatK?: number }) | undefined
       if (!it) { s.gone = true; s.U.uA.value = 0; return }
+      // optional per item: a larger figure (and window opening) and hotter eyes, for schedules seen from a moving camera
+      const sc = it.scale ?? 1; s.EU.uHeat.value = heat * (it.heatK ?? 1)
       const sp = it.spot, t = ((phase - it.start) % 1 + 1) % 1 * loopS, dur = it.dur
       s.gone = false; s.spot = sp; s.t = t
       s.U.uO.value.set(sp.c[0], sp.c[1], sp.c[2]); s.U.uU.value.set(sp.u[0], sp.u[1], sp.u[2]); s.U.uN.value.set(sp.n[0], sp.n[1], sp.n[2])
-      s.U.uClip.value = [sp.hw, sp.hh]; s.U.uClipOn.value = sp.kind === 0 ? 1 : 0
+      s.U.uClip.value = [sp.hw * Math.sqrt(sc), sp.hh * Math.sqrt(sc)]; s.U.uClipOn.value = sp.kind === 0 ? 1 : 0
       s.U.uDepth.value = sp.kind === 0 ? 0.12 : sp.kind === 1 ? -0.55 : 0
-      s.U.uS.value = sp.kind === 2 ? 1.4 : 1; s.U.uRimK.value = sp.kind === 0 ? 1 : 2.4; s.EU.uSep.value = Math.abs(S[sp.kind === 0 ? 0 : 3].eyes[1][0] - S[sp.kind === 0 ? 0 : 3].eyes[0][0]) * s.U.uS.value
+      s.U.uS.value = (sp.kind === 2 ? 1.4 : 1) * sc; s.U.uRimK.value = sp.kind === 0 ? 1 : 2.4; s.EU.uSep.value = Math.abs(S[sp.kind === 0 ? 0 : 3].eyes[1][0] - S[sp.kind === 0 ? 0 : 3].eyes[0][0]) * s.U.uS.value
       ;(s.back.material as ShaderMaterial).uniforms.uWarm.value = it.warm
       // brief ones fade faster, so they still reach full strength
       const fi = Math.min(0.7, dur * 0.3), fo = Math.min(0.8, dur * 0.3)

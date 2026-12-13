@@ -135,6 +135,7 @@ export const knobs: Knob[] = [
   { key: 'veins', label: 'Mycelium (density)', def: 2, min: 0.3, max: 2.5, step: 0.05, rebuild: true },
   { key: 'thick', label: 'Strand thickness', def: 0.5, min: 0.4, max: 3, step: 0.05 },
   { key: 'mutants', label: 'Mutants: presence and frequency (0 = none)', def: 1, min: 0, max: 3, step: 0.1 },
+  { key: 'mutplan', label: 'Mutants on a fixed schedule along the walk (1: the same windows at the same places on every visit)', def: 0, min: 0, max: 1, step: 1, rebuild: true },
   { key: 'eyes', label: 'Eye glow', def: 3, min: 0, max: 3, step: 0.05 },
   { key: 'ambient', label: 'Volume: night soundscape (bed, sounds, mutations)', def: 0.35, min: 0, max: 1.5, step: 0.05 },
   { key: 'facade', label: 'Facade density (raised from the roof outline)', def: 1, min: 0.2, max: 2, step: 0.05, rebuild: true },
@@ -481,6 +482,34 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Str
     }
     const winSpots: Spot[] = nearWins.filter((w) => !lit.includes(w)).map((w) => ({ c: w.c, u: w.u, n: w.n, hw: w.w / 2, hh: w.h / 2, kind: 0 as const }))
     const M = districtMutants(winSpots, rand, U.uPx, { maxWin: PR.maxWin, eyeK: PR.eyeK })
+    // ?mutplan=1: a fixed schedule tied to the walk, not to chance: every 45 m of the route (one leg, no cut in the next
+    // 20 m) one figure appears in a dark window that faces the street ahead, 14–30 m in front and not hidden by a
+    // block (checked on the roof grid), for 4.5 s of walk time, larger and with hotter eyes so it reads on a phone. It
+    // is a pure function of the route and the scan, so a shared ?route=&start=&mutplan=1 shows the same figures live.
+    type Planned = ReturnType<typeof M.plan>[number] & { t0: number; scale: number; heatK: number; idx: number }
+    const mutPlan: Planned[] = []
+    if (route && P.mutplan > 0) {
+      const eyeP = P.eye > 0 ? P.eye : cfg.eye
+      const hidden = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => { const L = Math.hypot(bx - ax, by - ay), n = Math.ceil(L / (cell * 0.8)); for (let k = 2; k < n - 2; k++) { const f = k / n, x = ax + (bx - ax) * f, y = ay + (by - ay) * f, z = az + (bz - az) * f, g = gIdx(x, y); if (D.roof[g] > 0 && D.roof[g] > z) return true } return false }
+      for (let i = 30; i + 25 < route.n; i += 45) {
+        let cutSoon = false; for (let k = i; k <= i + 20; k++) if (route.cut[k]) cutSoon = true
+        if (cutSoon) continue
+        const x = route.x[i], y = route.y[i], hx = route.x[i + 8] - x, hy = route.y[i + 8] - y, hl = Math.hypot(hx, hy) || 1, ux = hx / hl, uy = hy / hl
+        const mx = route.x[i + 6], my = route.y[i + 6], mz = groundAt(mx, my) + eyeP
+        let best: Spot | null = null, bs = 1e9
+        for (const w of winSpots) {
+          const wx = w.c[0], wy = -w.c[2], dx = wx - x, dy = wy - y, along = dx * ux + dy * uy, side = Math.abs(dx * uy - dy * ux)
+          if (along < 14 || along > 30 || side > 16) continue
+          const facing = (-(dx) * w.n[0] + dy * w.n[2]) / Math.hypot(dx, dy); if (facing < 0.35) continue
+          if (hidden(mx, my, mz, wx, wy, w.c[1])) continue
+          const sc = Math.abs(along - 20) + side * 0.6
+          if (sc < bs) { bs = sc; best = w }
+        }
+        if (!best) continue
+        mutPlan.push({ spot: best, slot: 0, start: 0, dur: 4.5, seed: (i * 7.31) % 50, warm: i % 3 === 0 ? 1 : 0, label: 'route ' + i, x: 0, y: 0, dist: 0, t0: route.t[i], scale: 1.45, heatK: 1.6, idx: i })
+      }
+    }
+    ;(window as unknown as { __gugikMutPlan: unknown }).__gugikMutPlan = mutPlan.map((m) => ({ idx: m.idx, t0: +m.t0.toFixed(2) }))
 
     // ---- assemble
     U.uAmb.value = 0.1; U.uFillW.value = 0.05
@@ -682,7 +711,8 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Str
       // street figures stand on the walk well ahead, facing the walker
       const streetSp: Spot[] = []
       for (let k = 0; k < 8; k++) { const [qx, qy] = route ? route.ahead(ri, 25 + k * 6) : along(s + 25 + k * 6), side = k % 2 ? 2.5 : -2.5, cx = qx + -dy * side, cy = qy + dx * side, nx = px - cx, ny = py - cy, nl = Math.hypot(nx, ny) || 1; streetSp.push({ c: W(cx, cy, groundAt(cx, cy)), u: [-ny / nl, 0, -nx / nl], n: [nx / nl, 0, -ny / nl], hw: 1, hh: 1, kind: 2 }) }
-      M.update(Math.min(0.5, dtN), cam, p.mutants, p.eyes, () => streetSp)
+      if (mutPlan.length) { const BIG = 1e6, live = mutPlan.filter((m) => walkT >= m.t0 && walkT < m.t0 + m.dur).map((m) => ({ ...m, start: m.t0 / BIG })); M.planned(walkT / BIG, BIG, cam, p.eyes, live) }
+      else M.update(Math.min(0.5, dtN), cam, p.mutants, p.eyes, () => streetSp)
       // capture only: what an offline recorder needs to follow the frame (listener, the place's sound anchors, mutants on stage)
       if (opts.capture) (window as unknown as { __gugikCap: unknown }).__gugikCap = { walkT, cut: cutNow, pos, fwd: [lx, 0, -ly], anchors: placeAnchors, ambient: p.ambient, mutants: M.state() }
       if (audio && soundOn) { audio.night(Math.min(0.5, dtN), pos, [lx, 0, -ly]); if (!scape || scape.a !== audio) scape = new PlaceSoundscape(audio, cfg.id as PlaceSound, placeAnchors); scape.update(Math.min(0.5, dtN), pos, [lx, 0, -ly]) }
