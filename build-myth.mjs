@@ -28,7 +28,9 @@ export const MYTH = [
     blurb: 'Opuszczony blok z wielkiej płyty nocą. Grzybnia schodzi z dachu i wychodzi z piwnicy, a gdzie dotrze, zapala światło w mieszkaniu, okno po oknie, aż fasada świeci jak za życia. Obok rude, martwe drzewa.' },
   { id: 'a07-v2', file: 'growth-a07v2-dzielnica', mount: 'mountA07v2', name: 'Prypeć zarasta, wersja 2: dzielnica', ref: 'https://en.wikipedia.org/wiki/Pripyat',
     blurb: 'Cała opuszczona dzielnica w 3D, cienką kreską: obwodnica z martwymi latarniami i porzuconymi autami, park z zatrzymanym diabelskim młynem (własny projekt), bloki i punktowce dookoła. Kamera okrąża dzielnicę, bliższe i dalsze rzeczy przesuwają się względem siebie. Ciemność przeważa: tli się tylko kilka okien i jedna latarnia. W niektórych ciemnych oknach na chwilę pojawia się ledwie zarysowana sylwetka mutanta z żarzącymi się oczami. Grzybnia zarasta ziemię, fasady i młyn.' },
-  { id: 'a07-v3', file: 'growth-a07v3-dzielnica-chmura', mount: 'mountA07v3', groups: true, name: 'Prypeć zarasta, wersja 3: dzielnica jako skan', ref: 'https://en.wikipedia.org/wiki/Pripyat',
+  { id: 'a07-v3', file: 'growth-a07v3-dzielnica-chmura', mount: 'mountA07v3', groups: true,
+    en: true, nameEn: 'The Zone: the overgrown district', titleEn: 'The Zone: the overgrown district',
+    blurbEn: 'An abandoned estate as a point-cloud scan: panel blocks and towers with their marks of time, a ring street with dead lamps and rusting cars, a park with a stopped Ferris wheel that sways and creaks in the wind. Mycelium and plants overgrow everything in fine glowing lines. Only a few windows smoulder, and now and then something watches from a dark window or stands far down the street.', name: 'Prypeć zarasta, wersja 3: dzielnica jako skan', ref: 'https://en.wikipedia.org/wiki/Pripyat',
     blurb: 'Dzielnica z wersji 2 jako chmura punktów w języku Parku (punkty na prawdziwych powierzchniach, pierścienie skanu i cienie skanu, fala skanu od kamery, smugi ruchu) i z dużo większą liczbą detali w duchu sowieckiego modernizmu, własnego projektu: fugi płyt, ramy i szprosy okien, wybite szyby, balkony z balustradami i gratami, daszki wejść, pasy luksferów klatek, litery na dachach, anteny, klimatyzatory, rynny, odpadający tynk, zbrojenie w wyrwach, płyty na ziemi; latarnie, ławki, betonowy przystanek, kioski, diabelski młyn i autodrom. Grzybnia i rośliny przebijające asfalt to świecące nici na wierzchu. Tli się kilka okien, w ciemnych oknach pojawiają się mutanci. Na telefonie w pionie kamera idzie wyżej i patrzy przez park.' },
   { id: 'a08', file: 'growth-a08-dwie-sieci', mount: 'mountA08', name: 'Dwie sieci', ref: 'https://en.wikipedia.org/wiki/Mycorrhizal_network',
     blurb: 'Dwie latarnie na końcach alei, złota i turkusowa. Każda wypuszcza swoją grzybnię; sieci szukają się, omijają kamienie, jedna chwilę się waha, a w miejscu spotkania wyrasta wspólny kwiat. <code>?meet=0</code> to wariant, w którym mijają się o włos.' },
@@ -65,22 +67,25 @@ body.bare #fsToggle{display:none}
 `
 
 function page(d) {
+  // pages shown on the English site (en: true) get English chrome; the lab's own pages stay Polish
+  const en = !!d.en
+  const t = en ? { about: 'About', closeAbout: 'Close about', fs: '⛶ Fullscreen', fsClose: '✕ Exit fullscreen', knobs: 'Knobs', close: 'Close', knobsAria: 'Scene knobs', ref: 'Reference', homage: 'An homage, not a copy: everything is code, no files and no network.', help: '<code>?knobs=1</code> opens the knobs (key K), <code>?text=1</code> this text, <code>?bare=1</code> the picture only, key F fullscreen (Esc leaves).', all: 'All directions' } : { about: 'Opis', closeAbout: 'Zamknij opis', fs: '⛶ Pełny ekran', fsClose: '✕ Zamknij pełny ekran', knobs: 'Pokrętła', close: 'Zamknij', knobsAria: 'Pokrętła sceny', ref: 'Odniesienie', homage: 'Hołd, nie kopia: wszystko jest kodem, bez plików i bez sieci.', help: '<code>?knobs=1</code> otwiera pokrętła (klawisz K), <code>?text=1</code> ten opis, <code>?bare=1</code> sam obraz, klawisz F pełny ekran (Esc wychodzi).', all: 'Wszystkie kierunki' }
   const out = buildSync({
     stdin: {
-      contents: `import { startForm } from './threejs/forms-standalone'\nimport * as m from './threejs/${d.file}'\nstartForm(${JSON.stringify(d.id)}, m.${d.mount}, { knobs: m.knobs, groups: ${d.groups ? 'm.groups' : 'undefined'}, label: ${JSON.stringify(d.name)} })`,
+      contents: `import { startForm } from './threejs/forms-standalone'\nimport * as m from './threejs/${d.file}'\nstartForm(${JSON.stringify(d.id)}, m.${d.mount}, { knobs: m.knobs, groups: ${d.groups ? 'm.groups' : 'undefined'}, label: ${JSON.stringify(en ? d.nameEn : d.name)}, lang: ${JSON.stringify(en ? 'en' : 'pl')} })`,
       resolveDir: root, loader: 'ts', sourcefile: 'entry.ts',
     },
     bundle: true, write: false, format: 'iife', target: 'es2020', minify: true, legalComments: 'none', charset: 'utf8',
   })
   const js = out.outputFiles[0].text.replace(/<\/script/gi, '<\\/script')
-  const title = `Wzrost / mit ${d.id.slice(1)}: ${d.name}`
+  const title = en ? d.titleEn : `Wzrost / mit ${d.id.slice(1)}: ${d.name}`
   return `<!doctype html>
 <!--
   ${title}. Pointcloud walk, growth direction ${d.id} (category: art, culture, myth).
   Copyright (c) 2026 Eryk Orłowski. MIT License (see LICENSE in the repository).
   Built on three.js r160 (bundled; MIT), procedural, no assets and no network. Generated by build-myth.mjs from threejs/${d.file}.ts.
 -->
-<html lang="pl">
+<html lang="${en ? 'en' : 'pl'}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -91,15 +96,15 @@ function page(d) {
 <div id="stage"><div id="frame"></div></div>
 <main>
 <section>
-<h1>${d.id.toUpperCase()} · ${d.name}</h1>
-<p>${d.blurb}</p>
-${d.reduced ? `<p class="note"><small>${d.reduced}</small></p>` : ''}
-<p><small>Odniesienie: <a href="${d.ref}" target="_blank" rel="noopener">${decodeURIComponent(d.ref.replace(/^https?:\/\//, ''))}</a>. Hołd, nie kopia: wszystko jest kodem, bez plików i bez sieci. <code>?knobs=1</code> otwiera pokrętła (klawisz K), <code>?text=1</code> ten opis, <code>?bare=1</code> sam obraz, klawisz F pełny ekran (Esc wychodzi). <a href="./">Wszystkie kierunki</a>.</small></p>
+<h1>${en ? d.nameEn : `${d.id.toUpperCase()} · ${d.name}`}</h1>
+<p>${en ? d.blurbEn : d.blurb}</p>
+${!en && d.reduced ? `<p class="note"><small>${d.reduced}</small></p>` : ''}
+<p><small>${t.ref}: <a href="${d.ref}" target="_blank" rel="noopener">${decodeURIComponent(d.ref.replace(/^https?:\/\//, ''))}</a>. ${t.homage} ${t.help} <a href="./">${t.all}</a>.</small></p>
 </section>
 </main>
-<aside id="knobs" aria-label="Pokrętła sceny"><div id="panel"></div></aside>
-<button type="button" id="textToggle" aria-expanded="false">Opis</button>
-<button type="button" id="fsToggle" aria-label="Pełny ekran">⛶ Pełny ekran</button>
+<aside id="knobs" aria-label="${t.knobsAria}"><div id="panel"></div></aside>
+<button type="button" id="textToggle" aria-expanded="false">${t.about}</button>
+<button type="button" id="fsToggle" aria-label="${t.fs}">${t.fs}</button>
 <script>
 // fullscreen: F toggles (not while typing), Esc leaves (the browser's own), K shows or hides the knobs; on phones a
 // button; where the Fullscreen API is missing (iPhone Safari) the same button only hides the interface
@@ -107,7 +112,7 @@ ${d.reduced ? `<p class="note"><small>${d.reduced}</small></p>` : ''}
   var d=document,b=d.body,btn=d.getElementById('fsToggle'),el=d.documentElement
   var can=!!(el.requestFullscreen||el.webkitRequestFullscreen)
   var cur=function(){return d.fullscreenElement||d.webkitFullscreenElement}
-  var sync=function(){var on=!!cur()||b.classList.contains('fsfake');b.classList.toggle('fs',on);btn.textContent=on?'✕ Zamknij pełny ekran':'⛶ Pełny ekran'}
+  var sync=function(){var on=!!cur()||b.classList.contains('fsfake');b.classList.toggle('fs',on);btn.textContent=on?${JSON.stringify(t.fsClose)}:${JSON.stringify(t.fs)}}
   var toggle=function(){
     if(!can){b.classList.toggle('fsfake');sync();return}
     if(cur()){(d.exitFullscreen||d.webkitExitFullscreen).call(d)}else{var r=(el.requestFullscreen||el.webkitRequestFullscreen).call(el);if(r&&r.catch)r.catch(function(){b.classList.toggle('fsfake');sync()})}
@@ -117,13 +122,13 @@ ${d.reduced ? `<p class="note"><small>${d.reduced}</small></p>` : ''}
   d.addEventListener('keydown',function(e){
     var t=e.target,tag=t&&t.tagName;if(e.metaKey||e.ctrlKey||e.altKey||(t&&(t.isContentEditable||tag==='INPUT'&&t.type!=='range'||tag==='TEXTAREA'||tag==='SELECT')))return
     if(e.key==='f'||e.key==='F'){e.preventDefault();toggle()}
-    else if(e.key==='k'||e.key==='K'){b.classList.toggle('noknobs');var k=d.getElementById('knobsToggle');if(k){k.textContent=b.classList.contains('noknobs')?'Pokrętła':'Zamknij';k.setAttribute('aria-expanded',String(!b.classList.contains('noknobs')))}}
+    else if(e.key==='k'||e.key==='K'){b.classList.toggle('noknobs');var k=d.getElementById('knobsToggle');if(k){k.textContent=b.classList.contains('noknobs')?${JSON.stringify(t.knobs)}:${JSON.stringify(t.close)};k.setAttribute('aria-expanded',String(!b.classList.contains('noknobs')))}}
     else if(e.key==='Escape'&&b.classList.contains('fsfake')){b.classList.remove('fsfake');sync()}
   })
 })();
 </script>
 <script>
-(function(){var b=document.getElementById('textToggle'),q=new URLSearchParams(location.search);if(q.get('text')==='1')document.body.classList.remove('notext');function s(){var o=!document.body.classList.contains('notext');b.textContent=o?'Zamknij opis':'Opis';b.setAttribute('aria-expanded',String(o))}b.addEventListener('click',function(){document.body.classList.toggle('notext');s()});s()})();
+(function(){var b=document.getElementById('textToggle'),q=new URLSearchParams(location.search);if(q.get('text')==='1')document.body.classList.remove('notext');function s(){var o=!document.body.classList.contains('notext');b.textContent=o?${JSON.stringify(t.closeAbout)}:${JSON.stringify(t.about)};b.setAttribute('aria-expanded',String(o))}b.addEventListener('click',function(){document.body.classList.toggle('notext');s()});s()})();
 </script>
 <script>
 ${js}

@@ -58,41 +58,41 @@ function stepProfile(dir: -1 | 1) {
 }
 
 export const knobs: Knob[] = [
-  { key: 'loop', label: 'Długość pętli (s)', def: 49, min: 20, max: 160, step: 1 },
-  { key: 'camLaps', label: 'Okrążenia kamery na pętlę (0 = stoi)', def: 1, min: 0, max: 3, step: 1 },
-  { key: 'height', label: 'Wysokość kamery, poziomy ekran (m)', def: 14.7, min: 1.6, max: 30, step: 0.1 },
-  { key: 'tall', label: 'Wysokość kamery, pionowy ekran (m)', def: 20, min: 3, max: 40, step: 0.5 },
-  { key: 'camTilt', label: 'Pochylenie kamery (°, − w dół, + w górę)', def: -30, min: -30, max: 15, step: 1 },
-  { key: 'camRadius', label: 'Promień okrążenia (m, 0 = auto)', def: 0, min: 0, max: 80, step: 0.5 },
-  { key: 'camFov', label: 'Kąt widzenia (°, 0 = auto)', def: 0, min: 0, max: 110, step: 1 },
-  { key: 'streak', label: 'Smugi ruchu', def: 0.45, min: 0, max: 3, step: 0.05 },
-  { key: 'scan', label: 'Fala skanu', def: 2, min: 0, max: 2, step: 0.05 },
-  { key: 'gain', label: 'Jasność punktów', def: 0.45, min: 0.2, max: 3, step: 0.05 },
-  { key: 'bright', label: 'Ekspozycja budynków (0 = auto: telefon jaśniej)', def: 0, min: 0, max: 3, step: 0.05 },
-  { key: 'light', label: 'Jasność nici (grzybnia, rośliny)', def: 2.1, min: 0.3, max: 2.5, step: 0.05 },
-  { key: 'embers', label: 'Tlące się okna', def: 5, min: 0, max: 14, step: 1, rebuild: true },
-  { key: 'smoulder', label: 'Siła tlenia', def: 1.9, min: 0, max: 3, step: 0.05 },
-  { key: 'decay', label: 'Rozpad (ślady czasu)', def: 2, min: 0, max: 2, step: 0.05, rebuild: true },
-  { key: 'wind', label: 'Wiatr: siła (kołysanie młyna)', def: 1.35, min: 0, max: 3, step: 0.05 },
-  { key: 'seed', label: 'Ziarno', def: 17, min: 1, max: 99, step: 1, rebuild: true },
-  { key: 'plants', label: 'Rośliny (sukcesja)', def: 2.5, min: 0, max: 2.5, step: 0.05, rebuild: true },
-  { key: 'veins', label: 'Grzybnia (gęstość)', def: 2.5, min: 0.3, max: 2.5, step: 0.05, rebuild: true },
-  { key: 'thick', label: 'Grubość nici', def: 0.4, min: 0.4, max: 3, step: 0.05 },
-  { key: 'mutants', label: 'Mutanci: obecność i częstość (0 = brak)', def: 1, min: 0, max: 3, step: 0.1 },
-  { key: 'eyes', label: 'Żar oczu', def: 3, min: 0, max: 3, step: 0.05 },
-  { key: 'creakVol', label: 'Głośność: skrzypienie młyna', def: 0.3, min: 0, max: 2, step: 0.05 },
-  { key: 'ambient', label: 'Głośność: tło (wiatr, zwierzęta, mutacje)', def: 0.3, min: 0, max: 1.5, step: 0.05 },
-  { key: 'detail', label: 'Gęstość chmury punktów (telefon: automatycznie 40 %)', def: 2.5, min: 0.2, max: 2.5, step: 0.05, rebuild: true },
+  { key: 'loop', label: 'Loop length (s)', def: 49, min: 20, max: 160, step: 1 },
+  { key: 'camLaps', label: 'Camera laps per loop (0 = still)', def: 1, min: 0, max: 3, step: 1 },
+  { key: 'height', label: 'Camera height, landscape (m)', def: 14.7, min: 1.6, max: 30, step: 0.1 },
+  { key: 'tall', label: 'Camera height, portrait (m)', def: 20, min: 3, max: 40, step: 0.5 },
+  { key: 'camTilt', label: 'Camera tilt (°, − down, + up)', def: -30, min: -30, max: 15, step: 1 },
+  { key: 'camRadius', label: 'Orbit radius (m, 0 = auto)', def: 0, min: 0, max: 80, step: 0.5 },
+  { key: 'camFov', label: 'Field of view (°, 0 = auto)', def: 0, min: 0, max: 110, step: 1 },
+  { key: 'streak', label: 'Motion streaks', def: 0.45, min: 0, max: 3, step: 0.05 },
+  { key: 'scan', label: 'Scan wave', def: 2, min: 0, max: 2, step: 0.05 },
+  { key: 'gain', label: 'Point brightness', def: 0.45, min: 0.2, max: 3, step: 0.05 },
+  { key: 'bright', label: 'Building exposure (0 = auto: brighter on phones)', def: 0, min: 0, max: 3, step: 0.05 },
+  { key: 'light', label: 'Strand brightness (mycelium, plants)', def: 2.1, min: 0.3, max: 2.5, step: 0.05 },
+  { key: 'embers', label: 'Smouldering windows', def: 5, min: 0, max: 14, step: 1, rebuild: true },
+  { key: 'smoulder', label: 'Smoulder strength', def: 1.9, min: 0, max: 3, step: 0.05 },
+  { key: 'decay', label: 'Decay (marks of time)', def: 2, min: 0, max: 2, step: 0.05, rebuild: true },
+  { key: 'wind', label: 'Wind strength (wheel sway)', def: 1.35, min: 0, max: 3, step: 0.05 },
+  { key: 'seed', label: 'Seed', def: 17, min: 1, max: 99, step: 1, rebuild: true },
+  { key: 'plants', label: 'Plants (succession)', def: 2.5, min: 0, max: 2.5, step: 0.05, rebuild: true },
+  { key: 'veins', label: 'Mycelium (density)', def: 2.5, min: 0.3, max: 2.5, step: 0.05, rebuild: true },
+  { key: 'thick', label: 'Strand thickness', def: 0.4, min: 0.4, max: 3, step: 0.05 },
+  { key: 'mutants', label: 'Mutants: presence and frequency (0 = none)', def: 1, min: 0, max: 3, step: 0.1 },
+  { key: 'eyes', label: 'Eye glow', def: 3, min: 0, max: 3, step: 0.05 },
+  { key: 'creakVol', label: 'Volume: wheel creak', def: 0.3, min: 0, max: 2, step: 0.05 },
+  { key: 'ambient', label: 'Volume: background (wind, animals, mutations)', def: 0.3, min: 0, max: 1.5, step: 0.05 },
+  { key: 'detail', label: 'Point cloud density (phones: automatic)', def: 2.5, min: 0.2, max: 2.5, step: 0.05, rebuild: true },
 ]
 /** panel sections (collapsible, the first open) */
 export const groups: Record<string, string> = {
-  loop: 'Pętla i kamera', camLaps: 'Pętla i kamera', height: 'Pętla i kamera', tall: 'Pętla i kamera', camTilt: 'Pętla i kamera', camRadius: 'Pętla i kamera', camFov: 'Pętla i kamera', streak: 'Pętla i kamera', scan: 'Pętla i kamera',
-  gain: 'Światło', bright: 'Światło', light: 'Światło', embers: 'Światło', smoulder: 'Światło',
-  decay: 'Budynki i rozpad', wind: 'Budynki i rozpad', seed: 'Budynki i rozpad',
-  plants: 'Roślinność i grzybnia', veins: 'Roślinność i grzybnia', thick: 'Roślinność i grzybnia',
-  mutants: 'Mutanci', eyes: 'Mutanci',
-  creakVol: 'Dźwięk', ambient: 'Dźwięk',
-  detail: 'Jakość',
+  loop: 'Loop and camera', camLaps: 'Loop and camera', height: 'Loop and camera', tall: 'Loop and camera', camTilt: 'Loop and camera', camRadius: 'Loop and camera', camFov: 'Loop and camera', streak: 'Loop and camera', scan: 'Loop and camera',
+  gain: 'Light', bright: 'Light', light: 'Light', embers: 'Light', smoulder: 'Light',
+  decay: 'Buildings and decay', wind: 'Buildings and decay', seed: 'Buildings and decay',
+  plants: 'Plants and mycelium', veins: 'Plants and mycelium', thick: 'Plants and mycelium',
+  mutants: 'Mutants', eyes: 'Mutants',
+  creakVol: 'Sound', ambient: 'Sound',
+  detail: 'Quality',
 }
 
 const RING = 38, ROAD_IN = 33, ROAD_OUT = 43
@@ -667,7 +667,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     if (!opts.capture) {
       document.querySelector('.ctl')?.remove()
       const bar = document.createElement('div'); bar.className = 'ctl'
-      const b = document.createElement('button'); b.type = 'button'; b.textContent = '♪ Włącz dźwięk'; b.setAttribute('aria-pressed', 'false')
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = '♪ Sound on'; b.setAttribute('aria-pressed', 'false')
       b.addEventListener('click', () => {
         if (!audio) audio = districtAudio()
         audio.setAnchors(anchors)
@@ -676,12 +676,12 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
         if (soundOn) {
           // synchronously inside the tap (phones need the gesture); if the context does not run, offer the tap again
           const au = audio
-          void unlockAudio(au).then(() => { if (au.ctx.state !== 'running' && soundState.on) { soundOn = false; soundState.on = false; au.live = false; b.textContent = '♪ Włącz dźwięk (dotknij jeszcze raz)'; b.setAttribute('aria-pressed', 'false') } })
+          void unlockAudio(au).then(() => { if (au.ctx.state !== 'running' && soundState.on) { soundOn = false; soundState.on = false; au.live = false; b.textContent = '♪ Sound on (tap again)'; b.setAttribute('aria-pressed', 'false') } })
         } else {
           releaseAudio(); const au = audio; au.out.gain.cancelScheduledValues(au.ctx.currentTime); au.out.gain.setValueAtTime(0, au.ctx.currentTime); setTimeout(() => { if (!soundState.on) void au.ctx.suspend() }, 250) }
-        b.textContent = soundOn ? '♪ Wycisz' : '♪ Włącz dźwięk'; b.setAttribute('aria-pressed', String(soundOn))
+        b.textContent = soundOn ? '♪ Mute' : '♪ Sound on'; b.setAttribute('aria-pressed', String(soundOn))
       })
-      b.textContent = soundOn ? '♪ Wycisz' : '♪ Włącz dźwięk'; b.setAttribute('aria-pressed', String(soundOn))
+      b.textContent = soundOn ? '♪ Mute' : '♪ Sound on'; b.setAttribute('aria-pressed', String(soundOn))
       bar.append(b); document.body.append(bar)
     }
     ;(window as unknown as { __audio: unknown }).__audio = { rms: () => (audio ? rms(audio) : 0), state: () => audio?.ctx.state ?? 'none' }
