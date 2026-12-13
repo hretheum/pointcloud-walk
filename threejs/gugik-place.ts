@@ -119,7 +119,7 @@ export const knobs: Knob[] = [
   { key: 'route', label: 'Route (seed; 0 = random on load)', def: 0, min: 0, max: 99999, step: 1, rebuild: true },
   { key: 'grain', label: 'Ground detail (setts, slabs, kerbs)', def: 1, min: 0, max: 2, step: 0.05, rebuild: true },
   { key: 'eye', label: 'Camera height above the street (m, 0 = the place default)', def: 0, min: 0, max: 40, step: 0.5 },
-  { key: 'camTilt', label: 'Camera tilt (°)', def: -6, min: -35, max: 15, step: 1 },
+  { key: 'tilt', label: 'Camera tilt (°): 0 level, −35 down … +15 up', def: -6, min: -35, max: 15, step: 1 },
   { key: 'camFov', label: 'Field of view (°, 0 = auto)', def: 0, min: 0, max: 110, step: 1 },
   { key: 'streak', label: 'Motion streaks', def: 0.15, min: 0, max: 3, step: 0.05 },
   { key: 'scan', label: 'Scan wave', def: 1.6, min: 0, max: 2, step: 0.05 },
@@ -141,7 +141,7 @@ export const knobs: Knob[] = [
   { key: 'detail', label: 'Scanned cloud density', def: 1, min: 0.1, max: 1, step: 0.05, rebuild: true },
 ]
 export const groups: Record<string, string> = {
-  loop: 'Walk and camera', speed: 'Walk and camera', turnRate: 'Walk and camera', wander: 'Walk and camera', cutStyle: 'Walk and camera', route: 'Walk and camera', grain: 'Quality', eye: 'Walk and camera', camTilt: 'Walk and camera', camFov: 'Walk and camera', streak: 'Walk and camera', scan: 'Walk and camera',
+  loop: 'Walk and camera', speed: 'Walk and camera', turnRate: 'Walk and camera', wander: 'Walk and camera', cutStyle: 'Walk and camera', route: 'Walk and camera', grain: 'Quality', eye: 'Walk and camera', tilt: 'Walk and camera', camFov: 'Walk and camera', streak: 'Walk and camera', scan: 'Walk and camera',
   gain: 'Light', bright: 'Light', light: 'Light', embers: 'Light', smoulder: 'Light',
   decay: 'Buildings and decay', seed: 'Buildings and decay', facade: 'Buildings and decay',
   plants: 'Vegetation and mycelium', veg: 'Vegetation and mycelium', veins: 'Vegetation and mycelium', thick: 'Vegetation and mycelium',
@@ -149,6 +149,11 @@ export const groups: Record<string, string> = {
 }
 
 const soundState = { on: false }
+// camera tilt: 0° = level horizon, negative looks down, positive looks up (the old camTilt had exactly this meaning, so
+// an old address maps 1:1: ?camTilt=-13 becomes ?tilt=-13, before the knobs are read)
+if (typeof location !== 'undefined') { const q = new URLSearchParams(location.search), old = q.get('camTilt'); if (old !== null) { q.delete('camTilt'); if (!q.has('tilt')) q.set('tilt', old); history.replaceState(null, '', '?' + q.toString()) } }
+/** the lowest tilt (°) at an eye height: the centre of the view meets the ground no nearer than 6 m ahead */
+export const minTilt = (eye: number) => -Math.atan2(eye, 6) * 180 / Math.PI
 /** progressive loading: the walk clock survives the swap from the first chunk to the full cloud */
 export const resume = { walkT: -1 }
 const MOON = [-0.45, 0.75, 0.48]
@@ -654,7 +659,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Str
       cam.position.set(...pos)
       const lean = Number(new URLSearchParams(location.search).get('lean') ?? cfg.lean)
       const lx = dx * Math.cos(lean) - dy * Math.sin(lean), ly = dx * Math.sin(lean) + dy * Math.cos(lean)
-      const pitch = (p.camTilt * Math.PI) / 180
+      const pitch = (Math.max(p.tilt, minTilt(eye)) * Math.PI) / 180
       const tg = W(px + lx * cfg.ahead * Math.cos(pitch), py + ly * cfg.ahead * Math.cos(pitch), gz + eye + Math.sin(pitch) * cfg.ahead)
       cam.lookAt(...tg)
       ;(window as unknown as { __cam: unknown }).__cam = { pos, tg, gz, px, py, g00: groundAt(0, 0), roofHere: D.roof[gIdx(px, py)], idx: gIdx(px, py), ij: [Math.floor((px - ox) / cell), Math.floor((py - oy) / cell)], G, cell, ox, oy }

@@ -3,7 +3,9 @@
 
 export type FormId = 'contour' | 'flow' | 'voxel' | 'growth'
 
-export interface Knob { key: string; label: string; def: number; min: number; max: number; step: number; rebuild?: boolean }
+export interface Knob { key: string; label: string; def: number; min: number; max: number; step: number; rebuild?: boolean
+  /** a live lower limit from the other knobs (e.g. tilt vs eye height): the track below it is greyed, the thumb clamped */
+  minOf?: (p: Record<string, number>) => number }
 
 /** panel sections of the growth knobs (other forms show one section) */
 export const GROUPS: Record<string, string> = {

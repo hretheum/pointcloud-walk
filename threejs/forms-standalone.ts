@@ -58,18 +58,37 @@ export function startForm(form: FormId | string, mount: Mount, cfg: { knobs?: Kn
     }
     return d
   }
+  // knobs with a live lower limit (minOf): a greyed band over the track below the limit, the value clamped to it
+  const limits: (() => void)[] = []
+  const relimit = () => { for (const f of limits) f() }
   for (const k of knobs) {
     const out = el('output', { textContent: String(p[k.key]) })
     const input = el('input', { type: 'range', min: String(k.min), max: String(k.max), step: String(k.step), value: String(p[k.key]) })
     input.setAttribute('aria-label', k.label)
+    let field: HTMLElement = input
+    if (k.minOf) {
+      const band = el('span', { className: 'limit' })
+      Object.assign(band.style, { position: 'absolute', left: '0', top: '50%', height: '10px', transform: 'translateY(-50%)', pointerEvents: 'none', borderRadius: '3px', background: 'repeating-linear-gradient(135deg, rgba(120,120,128,.75) 0 4px, rgba(40,40,44,.75) 4px 8px)' })
+      field = el('span', { className: 'limited' }, input, band)
+      Object.assign(field.style, { position: 'relative', display: 'block', gridColumn: '1 / -1' })
+      limits.push(() => {
+        const lim = Math.min(k.max, Math.max(k.min, k.minOf!(p))), frac = (lim - k.min) / (k.max - k.min)
+        band.style.width = `calc(${(frac * 100).toFixed(2)}% )`; band.style.display = frac > 0.001 ? 'block' : 'none'
+        band.title = `limit ${Math.round(lim)}°`
+        if (p[k.key] < lim) { p[k.key] = Math.ceil(lim / k.step) * k.step; input.value = String(p[k.key]); out.textContent = input.value }
+      })
+    }
     input.addEventListener('input', () => {
       p[k.key] = Number(input.value)
+      relimit()
+      input.value = String(p[k.key])
       out.textContent = input.value
       write()
       if (k.rebuild) { clearTimeout(rebuildT); rebuildT = window.setTimeout(remount, 250) }
     })
-    sectionOf(groups[k.key] ?? T.knobs).append(el('label', { className: 'knob' }, el('span', { textContent: k.label }), out, input))
+    sectionOf(groups[k.key] ?? T.knobs).append(el('label', { className: 'knob' }, el('span', { textContent: k.label }), out, field))
   }
+  relimit()
   let paused = false
   const pause = el('button', { type: 'button', textContent: 'Pauza' })
   pause.setAttribute('aria-pressed', 'false')

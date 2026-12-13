@@ -3,7 +3,7 @@
 // tier loads behind it and replaces it by a cross-fade on a second canvas, the walk clock carrying over. Capture mode
 // (?capture=1) loads the full cloud directly, so a recording is deterministic. The data credit stays on screen.
 import { startForm } from './forms-standalone'
-import { mountGugik, parseGGK, detectProfile, isDesktop, knobs, groups, type PlaceData } from './gugik-place'
+import { mountGugik, parseGGK, detectProfile, isDesktop, knobs, groups, minTilt, type PlaceData } from './gugik-place'
 import { PLACES } from './gugik-places'
 import type { Streets } from './gugik-route'
 import type { Props, FormEngine } from './forms-common'
@@ -34,7 +34,8 @@ export function startGugik(id: string) {
     timing.firstKB = Math.round(buf.byteLength / 1024)
     ;(window as unknown as { __gugik: unknown }).__gugik = { id, profile: prof, points: data.n, header: data.hdr }
     const d = (isDesktop(prof) ? cfg.defaults?.desktop : cfg.defaults?.phone) ?? {}
-    const placeKnobs = knobs.map((k) => (k.key in d ? { ...k, def: d[k.key] } : k))
+    const placeEye = (p: Record<string, number>) => (p.eye > 0 ? p.eye : (new URLSearchParams(location.search).get('profile') ?? '').startsWith('phone') ? cfg.tallEye : cfg.eye)
+    const placeKnobs = knobs.map((k) => (k.key in d ? { ...k, def: d[k.key] } : k)).map((k) => (k.key === 'tilt' ? { ...k, minOf: (p: Record<string, number>) => minTilt(placeEye(p)) } : k))
     // a proxy engine: the current scene, swapped for the full one when it arrives
     const mount = (canvas: HTMLCanvasElement, getProps: () => Props, opts: { capture?: boolean }): FormEngine | null => {
       const tm = performance.now()
