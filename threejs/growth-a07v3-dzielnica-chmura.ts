@@ -23,6 +23,10 @@ import { districtMutants, type Spot } from './growth-district-mutants'
 if (typeof location !== 'undefined') { const q = new URLSearchParams(location.search), cs = q.get('camSpeed'); if (cs !== null) { q.delete('camSpeed'); if (!q.has('camLaps')) q.set('camLaps', String(Math.max(0, Math.min(3, Math.round(Number(cs) || 0))))) } let old = false; for (const k of ['volume', 'windVol', 'master']) if (q.has(k)) { q.delete(k); old = true } if (cs !== null || old) history.replaceState(null, '', '?' + q.toString()) }
 
 const soundState = { on: false }
+// where in the loop this load starts (0..1): ?start= fixes it (links, capture); capture without it starts at 0; otherwise
+// it is chosen once per page load (knob remounts keep it) among random phases (any of the better half), preferring a first view with smouldering
+// windows and near windows where a mutant can appear
+const startState: { phase0: number | null } = { phase0: null }
 
 // ---- device profile: phone-low, phone-high or desktop. ?profile= overrides; the choice is stored; the page steps down
 // when it runs under ~40 fps for 3 s and up (once per session) when it runs well above 55 fps
@@ -97,7 +101,7 @@ interface Face { o: V3; u: V3; n: V3; w: number; h: number; front: boolean; near
 interface Win extends WinRef { face: Face }
 
 export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opts: { capture?: boolean } = {}) {
-  return mountKit(canvas, getProps, { ...opts, background: 0x010204 }, (st) => {
+  return mountKit(canvas, getProps, { ...opts, background: 0x010204, t0: () => (startState.phase0 ?? 0) * (getProps().loop || 60) }, (st) => {
     const T0 = performance.now()
     const P = getProps(), rand = makeRand(P.seed)
     const small = profile.id !== 'desktop'
@@ -639,7 +643,10 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     const lampEmber = lampPos[Math.floor(rand() * lampPos.length)]
     // mutants appear where the camera looks: dark windows of the near blocks, sometimes a balcony, one far down the street
     const winSpots: Spot[] = frontW.filter((w) => !lit.includes(w) && w.vc > 2 && w.face.near).map((w) => ({ c: w.at(w.uc, w.vc, 0), u: w.face.u, n: w.face.n, hw: w.w / 2, hh: w.h / 2, kind: 0 as const }))
-    const M = districtMutants([...winSpots, ...balcSpots.filter(() => rand() < 0.5)], rand, U.uPx, { maxWin: PR.maxWin, eyeK: PR.eyeK })
+    // the mutant schedule starts at a random offset each load (seeded when the start is fixed); one window figure early
+    const fixedStart = new URLSearchParams(location.search).get('start') !== null || !!opts.capture
+    const mr = fixedStart ? rand : Math.random
+    const M = districtMutants([...winSpots, ...balcSpots.filter(() => rand() < 0.5)], rand, U.uPx, { maxWin: PR.maxWin, eyeK: PR.eyeK, firstCool: [0.6 + mr() * 1.8, 3 + mr() * 8, 4 + mr() * 10] })
     let streetSp: Spot[] = []
     // capture only: ?mutcount=N&mutseed=S fixes a countable reveal schedule (static camera, camLaps=0) for a looped clip
     const mutCount = Number(new URLSearchParams(location.search).get('mutcount') ?? 0), mutSeed = Number(new URLSearchParams(location.search).get('mutseed') ?? 1)
@@ -697,6 +704,35 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     )
     for (const o of objs) { o.frustumCulled = false; st.scene.add(o) }
     ;(window as unknown as { __districtStats: unknown }).__districtStats = { profile: profile.id, points: (cl.P.length + pcl.P.length + wcl.P.length) / 3, strands: net.E.length + plants.E.length, buildMs: Math.round(performance.now() - T0) }
+    /** the camera on the ring at a phase: position, the look direction (tilt applied, clamped), for the frame and the start chooser */
+    const camPose = (phase: number, p: Props, portrait: boolean) => {
+      const a = phase * TAU * Math.round(p.camLaps), R = p.camRadius > 0 ? p.camRadius : portrait ? (PR.near ? RING - 1 : RING + 5) : RING + 1.5, H = portrait ? (PR.near ? p.tall * 0.45 : p.tall) : p.height
+      const pos: V3 = [Math.cos(a) * R, H + 0.04 * Math.sin(phase * TAU * 30), Math.sin(a) * R]
+      const tan: V3 = [-Math.sin(a), 0, Math.cos(a)], inw: V3 = [-Math.cos(a), 0, -Math.sin(a)]
+      // phones in portrait look along the curving street (near blocks with their signs and windows on one side, cars and
+      // the park on the other); other portrait screens look across the park as before
+      const tg: V3 = portrait && PR.near ? [pos[0] + (tan[0] * 0.85 + inw[0] * 0.4) * 30, H * 1.05, pos[2] + (tan[2] * 0.85 + inw[2] * 0.4) * 30] : portrait ? [pos[0] + (tan[0] * 0.3 + inw[0] * 0.95) * 30, H * 0.92, pos[2] + (tan[2] * 0.3 + inw[2] * 0.95) * 30] : [pos[0] + (tan[0] * 0.62 + inw[0] * 0.78) * 20, H + 5.5, pos[2] + (tan[2] * 0.62 + inw[2] * 0.78) * 20]
+      // tilt: the default pitch plus the knob, clamped so the horizon never flips; portrait uses part of it
+      const dx = tg[0] - pos[0], dy = tg[1] - pos[1], dz = tg[2] - pos[2], hz = Math.hypot(dx, dz)
+      const pitch = Math.max(-1.35, Math.min(1.35, Math.atan2(dy, hz) + ((portrait ? (PR.near ? 0.15 : 0.5) : 1) * p.camTilt * Math.PI) / 180))
+      const dir: V3 = [(dx / hz) * Math.cos(pitch), Math.sin(pitch), (dz / hz) * Math.cos(pitch)]
+      return { a, pos, tan, H, dx, dz, hz, pitch, dir }
+    }
+    // the start of this load: fixed by ?start=, 0 when capturing, else one of the better half of 24 random phases
+    // (smouldering windows and near dark windows in the first view), so loads differ widely
+    if (startState.phase0 === null) {
+      const qs = new URLSearchParams(location.search).get('start')
+      if (qs !== null && Number.isFinite(Number(qs))) startState.phase0 = ((Number(qs) % 1) + 1) % 1
+      else if (opts.capture) startState.phase0 = 0
+      else {
+        const { w, h } = st.size(), portrait = h > w * 1.15
+        const seen = (pose: ReturnType<typeof camPose>, q: V3, far: number) => { const vx = q[0] - pose.pos[0], vy = q[1] - pose.pos[1], vz = q[2] - pose.pos[2], d = Math.hypot(vx, vy, vz); return d < far && (vx * pose.dir[0] + vy * pose.dir[1] + vz * pose.dir[2]) / d > 0.8 }
+        const cands = Array.from({ length: 24 }, () => { const ph = Math.random(), pose = camPose(ph, P, portrait); return { ph, score: lights.filter((q) => seen(pose, q, 80)).length * 2 + Math.min(4, winSpots.filter((sp) => seen(pose, sp.c, 35)).length) * 0.5 + Math.random() } }).sort((x, y) => y.score - x.score)
+        // any of the better half, so loads differ widely and still open on something
+        startState.phase0 = cands[Math.floor(Math.random() * 12)].ph
+      }
+    }
+    ;(window as unknown as { __districtStats: Record<string, unknown> }).__districtStats.start = +(startState.phase0 as number).toFixed(4)
     return (phase, p) => {
       const s = storyAt(phase, 0.1)
       U.uFront.value = s.front; U.uRetract.value = s.retract
@@ -727,21 +763,14 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       if (opts.capture && ext && ext({ phase, p, dt: dtN, cam, st, U, CU, PR, M, winSpots, balcSpots, anchors, signCams, carCams, lampPos, WC, objs, theta, gust })) return
       // the walk round the ring; portrait screens rise and look across the park, so the district reads in layers
       const { w, h } = st.size(), portrait = h > w * 1.15
-      const a = phase * TAU * Math.round(p.camLaps), R = p.camRadius > 0 ? p.camRadius : portrait ? (PR.near ? RING - 1 : RING + 5) : RING + 1.5, H = portrait ? (PR.near ? p.tall * 0.45 : p.tall) : p.height
+      const pose = camPose(phase, p, portrait)
+      const { a, pos, tan, H } = pose
       st.setFov(p.camFov > 0 ? p.camFov : 60, p.camFov > 0 ? Math.min(p.camFov, PR.hfov) : PR.hfov)
-      const pos: V3 = [Math.cos(a) * R, H + 0.04 * Math.sin(phase * TAU * 30), Math.sin(a) * R]
-      const tan: V3 = [-Math.sin(a), 0, Math.cos(a)], inw: V3 = [-Math.cos(a), 0, -Math.sin(a)]
       cam.position.set(...pos)
       if (carCam >= 0 && carCams[carCam]) { const cc = carCams[carCam]; cam.position.set(...cc.pos); cam.lookAt(...cc.at); return }
       if (mutCam >= 0) { const sp = mutCam < 100 ? winSpots[Math.floor(mutCam * 37) % winSpots.length] : balcSpots[mutCam % balcSpots.length]; M.force(sp); const d = Number(new URLSearchParams(location.search).get('mutd') ?? 14); cam.position.set(sp.c[0] + sp.n[0] * d, sp.c[1] + 1, sp.c[2] + sp.n[2] * d); cam.lookAt(sp.c[0], sp.c[1] + 0.3, sp.c[2]); cam.updateMatrixWorld(); M.update(0.02, cam, 1, p.eyes, () => []); return }
       if (signCam >= 0 && signCams[signCam]) { const cc = signCams[signCam]; cam.position.set(...cc.pos); cam.lookAt(...cc.at); return }
-      // phones in portrait look along the curving street (near blocks with their signs and windows on one side, cars and
-      // the park on the other); other portrait screens look across the park as before
-      const tg: V3 = portrait && PR.near ? [pos[0] + (tan[0] * 0.85 + inw[0] * 0.4) * 30, H * 1.05, pos[2] + (tan[2] * 0.85 + inw[2] * 0.4) * 30] : portrait ? [pos[0] + (tan[0] * 0.3 + inw[0] * 0.95) * 30, H * 0.92, pos[2] + (tan[2] * 0.3 + inw[2] * 0.95) * 30] : [pos[0] + (tan[0] * 0.62 + inw[0] * 0.78) * 20, H + 5.5, pos[2] + (tan[2] * 0.62 + inw[2] * 0.78) * 20]
-      // tilt: the default pitch plus the knob, clamped so the horizon never flips
-      const dx = tg[0] - pos[0], dy = tg[1] - pos[1], dz = tg[2] - pos[2], hz = Math.hypot(dx, dz)
-      // portrait: half of the tilt (the tall frame already shows the ground), so the blocks stay in the picture
-      const pitch = Math.max(-1.35, Math.min(1.35, Math.atan2(dy, hz) + ((portrait ? (PR.near ? 0.15 : 0.5) : 1) * p.camTilt * Math.PI) / 180))
+      const { dx, dz, hz, pitch } = pose
       cam.lookAt(pos[0] + (dx / hz) * Math.cos(pitch) * 20, pos[1] + Math.sin(pitch) * 20, pos[2] + (dz / hz) * Math.cos(pitch) * 20)
       // the street figure stands on the ring road well ahead of the walker, facing it
       streetSp = []
