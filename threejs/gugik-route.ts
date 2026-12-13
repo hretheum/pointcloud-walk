@@ -18,7 +18,8 @@ export interface Route {
   /** samples every ~1 m: x, y (local metres), time (s, cumulative), cut (1 where a new leg starts after a cut) */
   x: Float32Array; y: Float32Array; t: Float32Array; cut: Uint8Array; n: number; T: number
   /** position, heading and whether a cut happened since time t0 */
-  at(time: number): { x: number; y: number; dx: number; dy: number; i: number }
+  /** dx, dy: the walking direction; gx, gy: the gaze, toward the path itself 14 m ahead (so the eye leads a turn into the new street) */
+  at(time: number): { x: number; y: number; dx: number; dy: number; gx: number; gy: number; i: number }
   ahead(i: number, m: number): [number, number]
   cutBetween(t0: number, t1: number): boolean
 }
@@ -130,7 +131,13 @@ export function buildRoute(S: Streets, o: { foot?: boolean; seed: number; speed:
       let dx = pb[0] - pa[0], dy = pb[1] - pa[1]
       if (Math.hypot(dx, dy) < 0.5) { dx = x[j] - x[i]; dy = y[j] - y[i] }
       const l = Math.hypot(dx, dy) || 1
-      return { x: px, y: py, dx: dx / l, dy: dy / l, i }
+      // gaze: toward the path 14 m ahead (box-averaged over 4 m), not along the tangent: in a turn the tangent ray
+      // runs across the corner block, the path point ahead lies in the new street, so the eye turns into it first
+      let gx = 0, gy = 0; for (let u = -2; u <= 2.001; u += 0.5) { const q = pt(fi + 14 + u); gx += q[0]; gy += q[1] }
+      gx = gx / 9 - px; gy = gy / 9 - py
+      const gl = Math.hypot(gx, gy); if (gl < 3) { gx = dx; gy = dy }
+      const gn = Math.hypot(gx, gy) || 1
+      return { x: px, y: py, dx: dx / l, dy: dy / l, gx: gx / gn, gy: gy / gn, i }
     },
     ahead(i, m) { const e = legEnd(i), j = Math.min(e, i + Math.round(m)); return [x[j], y[j]] },
     cutBetween(t0, t1) { if (t1 < t0) return false; const a = find(((t0 % T) + T) % T), b = find(((t1 % T) + T) % T); if (b < a) return false; for (let i = a + 1; i <= b; i++) if (cut[i]) return true; return false },

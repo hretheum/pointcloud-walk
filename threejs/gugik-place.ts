@@ -702,7 +702,8 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Str
       if (!opts.capture) resume.walkT = walkT
       const s = phase * Ltot
       let px: number, py: number, dx: number, dy: number, ri = 0
-      if (route) { const r = route.at(walkT); px = r.x; py = r.y; dx = r.dx; dy = r.dy; ri = r.i } else { [px, py] = along(s); [dx, dy] = smoothDir(s) }
+      let gzx: number, gzy: number
+      if (route) { const r = route.at(walkT); px = r.x; py = r.y; dx = r.dx; dy = r.dy; ri = r.i; gzx = r.gx; gzy = r.gy } else { [px, py] = along(s); [dx, dy] = smoothDir(s); gzx = dx; gzy = dy }
       const cutNow = route ? route.cutBetween(Tprev, walkT) : false
       if (cutNow) { scanT0 = walkT; flash = p.cutStyle >= 0.5 ? 3 : 0 }
       // capture: every ground tile round the camera is built before the frame is drawn (a frame never waits on streaming)
@@ -713,7 +714,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Str
       const pos = W(px, py, gz + eye + 0.04 * Math.sin(phase * TAU * 40))
       cam.position.set(...pos)
       const lean = Number(new URLSearchParams(location.search).get('lean') ?? cfg.lean)
-      const lx = dx * Math.cos(lean) - dy * Math.sin(lean), ly = dx * Math.sin(lean) + dy * Math.cos(lean)
+      const lx = gzx * Math.cos(lean) - gzy * Math.sin(lean), ly = gzx * Math.sin(lean) + gzy * Math.cos(lean)
       const pitch = (Math.max(p.tilt, minTilt(eye)) * Math.PI) / 180
       const tg = W(px + lx * cfg.ahead * Math.cos(pitch), py + ly * cfg.ahead * Math.cos(pitch), gz + eye + Math.sin(pitch) * cfg.ahead)
       cam.lookAt(...tg)
