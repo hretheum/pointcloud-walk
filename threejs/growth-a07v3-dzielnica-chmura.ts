@@ -21,6 +21,14 @@ import { districtMutants, type Spot } from './growth-district-mutants'
 
 // old addresses: ?camSpeed=x becomes ?camLaps=round(x), before the knobs are read
 if (typeof location !== 'undefined') { const q = new URLSearchParams(location.search), cs = q.get('camSpeed'); if (cs !== null) { q.delete('camSpeed'); if (!q.has('camLaps')) q.set('camLaps', String(Math.max(0, Math.min(3, Math.round(Number(cs) || 0))))) } let old = false; for (const k of ['volume', 'windVol', 'master']) if (q.has(k)) { q.delete(k); old = true } if (cs !== null || old) history.replaceState(null, '', '?' + q.toString()) }
+// camera tilt: the knob is now the pitch itself (0 = level horizon, negative looks down); the old camTilt was an offset
+// added to the framing's own pitch of atan(5.5 / 20) = 15.376° (landscape), so tilt = camTilt + 15.376 gives the same view
+export const TILT0 = 15.376
+if (typeof location !== 'undefined') { const q = new URLSearchParams(location.search), ct = q.get('camTilt'); if (ct !== null) { q.delete('camTilt'); if (!q.has('tilt') && Number.isFinite(Number(ct))) q.set('tilt', String(Math.round((Number(ct) + TILT0) * 1000) / 1000)); history.replaceState(null, '', '?' + q.toString()) } }
+/** the lowest useful tilt: looking at the ground 6 m in front of the camera (lower would show only the ground under it) */
+export const tiltFloor = (p: Record<string, number>) => Math.max(-80, -Math.atan2(p.height, 6) * 180 / Math.PI)
+/** knob limits the page shows live (a greyed part of the track below the floor, the thumb clamped) */
+export const limits = (p: Record<string, number>) => ({ tilt: { min: tiltFloor(p) } })
 
 const soundState = { on: false }
 // where in the loop this load starts (0..1): ?start= fixes it (links, capture); capture without it starts at 0; otherwise
@@ -76,7 +84,7 @@ export const knobs: Knob[] = [
   { key: 'camLaps', label: 'Camera laps per loop (0 = still)', def: 1, min: 0, max: 3, step: 1 },
   { key: 'height', label: 'Camera height, landscape (m)', def: 14.7, min: 1.6, max: 30, step: 0.1 },
   { key: 'tall', label: 'Camera height, portrait (m)', def: 20, min: 3, max: 40, step: 0.5 },
-  { key: 'camTilt', label: 'Camera tilt (°, − down, + up)', def: -30, min: -30, max: 15, step: 1 },
+  { key: 'tilt', label: 'Camera tilt (°)', def: -14.624, min: -80, max: 30, step: 0.001 },
   { key: 'camRadius', label: 'Orbit radius (m, 0 = auto)', def: 0, min: 0, max: 80, step: 0.5 },
   { key: 'camFov', label: 'Field of view (°, 0 = auto)', def: 0, min: 0, max: 110, step: 1 },
   { key: 'streak', label: 'Motion streaks', def: 0.45, min: 0, max: 3, step: 0.05 },
@@ -100,7 +108,7 @@ export const knobs: Knob[] = [
 ]
 /** panel sections (collapsible, the first open) */
 export const groups: Record<string, string> = {
-  loop: 'Loop and camera', camLaps: 'Loop and camera', height: 'Loop and camera', tall: 'Loop and camera', camTilt: 'Loop and camera', camRadius: 'Loop and camera', camFov: 'Loop and camera', streak: 'Loop and camera', scan: 'Loop and camera',
+  loop: 'Loop and camera', camLaps: 'Loop and camera', height: 'Loop and camera', tall: 'Loop and camera', tilt: 'Loop and camera', camRadius: 'Loop and camera', camFov: 'Loop and camera', streak: 'Loop and camera', scan: 'Loop and camera',
   gain: 'Light', bright: 'Light', light: 'Light', embers: 'Light', smoulder: 'Light',
   decay: 'Buildings and decay', wind: 'Buildings and decay', seed: 'Buildings and decay',
   plants: 'Plants and mycelium', veins: 'Plants and mycelium', thick: 'Plants and mycelium',
@@ -155,7 +163,10 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       const tg: V3 = portrait && PR.near ? [pos[0] + (tan[0] * 0.85 + inw[0] * 0.4) * 30, H * 1.05, pos[2] + (tan[2] * 0.85 + inw[2] * 0.4) * 30] : portrait ? [pos[0] + (tan[0] * 0.3 + inw[0] * 0.95) * 30, H * 0.92, pos[2] + (tan[2] * 0.3 + inw[2] * 0.95) * 30] : [pos[0] + (tan[0] * 0.62 + inw[0] * 0.78) * 20, H + 5.5, pos[2] + (tan[2] * 0.62 + inw[2] * 0.78) * 20]
       // tilt: the default pitch plus the knob, clamped so the horizon never flips; portrait uses part of it
       const dx = tg[0] - pos[0], dy = tg[1] - pos[1], dz = tg[2] - pos[2], hz = Math.hypot(dx, dz)
-      const pitch = Math.max(-1.35, Math.min(1.35, Math.atan2(dy, hz) + ((portrait ? (PR.near ? 0.15 : 0.5) : 1) * p.camTilt * Math.PI) / 180))
+      // the knob is the pitch (landscape); kept as an offset from the framing's own pitch, so the small bob of the walk and
+      // the portrait framings (which use part of it) stay exactly as before
+      const tiltDeg = Math.max(p.tilt, tiltFloor(p))
+      const pitch = Math.max(-1.35, Math.min(1.35, Math.atan2(dy, hz) + ((portrait ? (PR.near ? 0.15 : 0.5) : 1) * (tiltDeg - TILT0) * Math.PI) / 180))
       const dir: V3 = [(dx / hz) * Math.cos(pitch), Math.sin(pitch), (dz / hz) * Math.cos(pitch)]
       return { a, pos, tan, H, dx, dz, hz, pitch, dir }
     }
