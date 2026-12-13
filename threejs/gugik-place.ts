@@ -488,7 +488,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Str
     const M = districtMutants(winSpots, rand, U.uPx, { maxWin: PR.maxWin, eyeK: PR.eyeK })
     // ?mutplan=1: a fixed schedule tied to the walk, not to chance: every 45 m of the route (one leg, no cut in the next
     // 20 m) one figure appears in a dark window that faces the street ahead, 14–30 m in front and not hidden by a
-    // block (checked on the roof grid), for 4.5 s of walk time, larger and with hotter eyes so it reads on a phone. It
+    // block (checked on the roof grid), for 4.5 s of walk time, 1.9x larger with 1.8x hotter eyes so it reads on a phone (>= 120 px from 30 m in a 1080x1920 frame). It
     // is a pure function of the route and the scan, so a shared ?route=&start=&mutplan=1 shows the same figures live.
     type Planned = ReturnType<typeof M.plan>[number] & { t0: number; scale: number; heatK: number; idx: number }
     const mutPlan: Planned[] = []
@@ -517,7 +517,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Str
           if (sc < bs) { bs = sc; best = w }
         }
         if (!best) continue
-        mutPlan.push({ spot: best, slot: 0, start: 0, dur: 4.5, seed: (i * 7.31) % 50, warm: i % 3 === 0 ? 1 : 0, label: 'route ' + i, x: 0, y: 0, dist: 0, t0: route.t[i], scale: 1.45, heatK: 1.6, idx: i })
+        mutPlan.push({ spot: best, slot: 0, start: 0, dur: 4.5, seed: (i * 7.31) % 50, warm: i % 3 === 0 ? 1 : 0, label: 'route ' + i, x: 0, y: 0, dist: 0, t0: route.t[i], scale: 1.9, heatK: 1.8, idx: i })
       }
     }
     ;(window as unknown as { __gugikMutPlan: unknown }).__gugikMutPlan = mutPlan.map((m) => ({ idx: m.idx, t0: +m.t0.toFixed(2), at: [+m.spot.c[0].toFixed(1), +m.spot.c[1].toFixed(1), +m.spot.c[2].toFixed(1)] }))
