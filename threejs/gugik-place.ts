@@ -100,13 +100,13 @@ const PROF = {
   'phone-high': { bright: 1.7, floor: 0.45, facade: 0.55, k: 0.7, far: 1, ptK: 1.7, thick: 1.4, gain: 1.15, smoulder: 1.25, maxPr: 2, mpx: 1.9e6, hfov: 40, eyeK: 1.35, maxWin: 32, flora: 0.6 },
   'phone-low': { bright: 1.7, floor: 0.45, facade: 0.4, k: 0.5, far: 1, ptK: 1.8, thick: 1.4, gain: 1.2, smoulder: 1.25, maxPr: 1.5, mpx: 1.1e6, hfov: 40, eyeK: 1.35, maxWin: 30, flora: 0.45 },
 }
-/** one tier down (never across the device class) or up (at most once per session); the scene reloads */
-function stepTier(id: Profile, dir: -1 | 1) {
+/** the next tier down or up (the whole ladder, phones included); remembered for the next visit */
+function nextTier(id: Profile, dir: -1 | 1): Profile | null {
   const i = PROFILES.indexOf(id) + dir
-  if (i < 0 || i >= PROFILES.length || isDesktop(PROFILES[i]) !== isDesktop(id)) return
-  if (dir > 0) { try { if (sessionStorage.getItem('gugik-stepped-up')) return; sessionStorage.setItem('gugik-stepped-up', '1') } catch { return } }
-  try { localStorage.setItem('gugik-profile', PROFILES[i]) } catch { return }
-  location.reload()
+  if (i < 0 || i >= PROFILES.length) return null
+  if (dir > 0) { try { if (sessionStorage.getItem('gugik-stepped-up')) return null; sessionStorage.setItem('gugik-stepped-up', '1') } catch { return null } }
+  try { localStorage.setItem('gugik-profile', PROFILES[i]) } catch { /* private mode */ }
+  return PROFILES[i]
 }
 
 // ---------------------------------------------------------------------------------------------------- knobs
@@ -154,10 +154,12 @@ export const resume = { walkT: -1 }
 const MOON = [-0.45, 0.75, 0.48]
 
 /** the scene for one place (data already loaded); returns a Mount for startForm */
-export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Streets | null = null) {
+export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Streets | null = null) {
   return (canvas: HTMLCanvasElement, getProps: () => Props, opts: { capture?: boolean } = {}) => mountKit(canvas, getProps, { ...opts, background: 0x010204 }, (st) => {
+    let profId = profId0
     const T0 = performance.now()
-    const P = getProps(), rand = makeRand(P.seed), PR = PROF[profId], small = !isDesktop(profId), lite = D.hdr.lod === 'first' ? 0.2 : 1
+    let PR = PROF[profId]
+    const P = getProps(), rand = makeRand(P.seed), PR0 = PROF[profId], small = !isDesktop(profId), lite = D.hdr.lod === 'first' ? 0.2 : 1
     st.setBudget(PR.maxPr, PR.mpx)
     const cam = st.persp(55, PR.hfov)
     const U = st.U
@@ -255,26 +257,27 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
     const sP: number[] = [], sC: number[] = [], vP: number[] = [], vC: number[] = []
     const take = Math.max(1, Math.round(1 / Math.max(0.05, P.detail * (small ? 1 : PR.k))))
     const mix = cfg.rgbMix
-    for (let i = 0; i < D.n; i += take) {
-      const c = D.cls[i], x = D.x[i], y = D.y[i], z = D.z[i]
-      const r = D.rgb[i * 3] / 255, g = D.rgb[i * 3 + 1] / 255, b = D.rgb[i * 3 + 2] / 255, lum = 0.3 * r + 0.59 * g + 0.11 * b
+    /** colours one scanned point into the scan layer (s) or the vegetation layer (v); the same rule for streamed tiles */
+    const colourPoint = (c: number, x: number, y: number, z: number, r: number, g: number, b: number, s1: number[], s2: number[], v1: number[], v2: number[]) => {
+      const lum = 0.3 * r + 0.59 * g + 0.11 * b
       if (c === 6) {
         // roofs: decay opens holes where the roof has fallen in; the rest is the roof colour with the photo showing through
-        if (vnoise(x * 0.35 + 3, y * 0.35, 21) > 0.93 - 0.05 * DB) continue
+        if (vnoise(x * 0.35 + 3, y * 0.35, 21) > 0.93 - 0.05 * DB) return
         const k = 2.2 * (0.45 + 0.55 * Math.min(1, lum * 1.6)) * (0.8 + 0.4 * vnoise(x * 0.8, y * 0.8, 4))
-        sP.push(...W(x, y, z)); sC.push((cfg.roofC[0] * (1 - mix) + r * 0.25 * mix) * k, (cfg.roofC[1] * (1 - mix) + g * 0.25 * mix) * k, (cfg.roofC[2] * (1 - mix) + b * 0.25 * mix) * k)
+        s1.push(x, z, -y); s2.push((cfg.roofC[0] * (1 - mix) + r * 0.25 * mix) * k, (cfg.roofC[1] * (1 - mix) + g * 0.25 * mix) * k, (cfg.roofC[2] * (1 - mix) + b * 0.25 * mix) * k)
       } else if (c === 2) {
         // cracked asphalt: dark dots, the cracks darker still (a net of ridges), lifted slabs a little lighter
         const n1 = vnoise(x * 0.55, y * 0.55, 31), n2 = vnoise(x * 1.7 + 9, y * 1.7, 32)
         const crack = Math.abs(n1 - 0.5) < 0.022 + 0.02 * DB * n2 || Math.abs(n2 - 0.5) < 0.012 * DB
-        if (crack && rand() < 0.6) continue
+        if (crack && rand() < 0.6) return
         const k = 2.0 * (0.5 + 0.5 * Math.min(1, lum * 1.8)) * (crack ? 0.35 : 0.8 + 0.4 * vnoise(x * 0.25, y * 0.25, 33))
-        sP.push(...W(x, y, z)); sC.push(cfg.groundC[0] * k, cfg.groundC[1] * k, cfg.groundC[2] * k)
+        s1.push(x, z, -y); s2.push(cfg.groundC[0] * k, cfg.groundC[1] * k, cfg.groundC[2] * k)
       } else if (c >= 3 && c <= 5) {
         const k = (0.4 + 0.6 * Math.min(1, z / 14)) * (0.7 + 0.6 * rand())
-        vP.push(...W(x, y, z)); vC.push(cfg.vegC[0] * k + g * 0.04 * mix, cfg.vegC[1] * k + g * 0.06 * mix, cfg.vegC[2] * k)
+        v1.push(x, z, -y); v2.push(cfg.vegC[0] * k + g * 0.04 * mix, cfg.vegC[1] * k + g * 0.06 * mix, cfg.vegC[2] * k)
       }
     }
+    for (let i = 0; i < D.n; i += take) colourPoint(D.cls[i], D.x[i], D.y[i], D.z[i], D.rgb[i * 3] / 255, D.rgb[i * 3 + 1] / 255, D.rgb[i * 3 + 2] / 255, sP, sC, vP, vC)
 
     // ---- facades raised from the roof outline: boundary cells of the roof grid, an outward normal from the 5×5 mask
     interface Wall { x: number; y: number; nx: number; ny: number; h0: number; h1: number }
@@ -471,17 +474,59 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
     const CV: CloudU = { ...CU, uGain: { value: 1 } }
     const asCloud = (p: number[], c: number[]) => ({ P: new Float32Array(p), C: new Float32Array(c), T: null }) as unknown as Cloud
     const Ue = { ...U, uLight: { value: 1 } }
+    let scanObjs: Object3D[] = [], facObjs: Object3D[] = [], vegObjs: Object3D[] = []
     const objs: Object3D[] = [
-      ...cloudObjects(asCloud(sP, sC), U, CU, small ? 0 : 3), ...cloudObjects(asCloud(fP, fC), U, CU, small ? 0 : 4), ...cloudObjects(asCloud(vP, vC), U, CV, 0),
+      ...(scanObjs = cloudObjects(asCloud(sP, sC), U, CU, small ? 0 : 3)), ...(facObjs = cloudObjects(asCloud(fP, fC), U, CU, small ? 0 : 4)), ...(vegObjs = cloudObjects(asCloud(vP, vC), U, CV, 0)),
       fillMesh(ember, Ue, { mode: 'add', pop: 0, depth: true }), strandMesh(net, U, { lit: 0.4, fog: 0.013, depth: true }), dotPoints(net, U, { size: 1.5, depth: true, fog: 0.02 }),
       strandMesh(plants, U, { lit: 0.4, fog: 0.013, depth: true }), ...M.objs,
     ]
     if (new URLSearchParams(location.search).get('top')) { const pk2 = new Sketch(); if (S) { for (const e of S.edges) pk2.line(e.pts.map(([x, y]) => W(x, y, 30)), -1, -1, 2, 2, e.hw === 'footway' || e.hw === 'path' ? [0, 0.6, 1] : [1, 0.9, 0], 1) } else pk2.line([...path, path[0]].map(([x, y]) => W(x, y, groundAt(x, y) + 1)), -1, -1, 3, 3, [1, 0.9, 0], 1); objs.push(strandMesh(pk2, U, { lit: 1 })) }
     for (const o of objs) { o.frustumCulled = false; st.scene.add(o) }
+    // in-place tier switching: point layers are decimated by a draw range (their order is already random), the pixel
+    // budget, far fog and smoulder follow the tier; camera, route, audio and the viewer's knobs keep running untouched
+    const decim: { g: { setDrawRange(a: number, b: number): void; attributes: { position: { count: number } } }; base: 'k' | 'facade' }[] = []
+    for (const [list, base] of [[scanObjs, 'k'], [vegObjs, 'k'], [facObjs, 'facade']] as [Object3D[], 'k' | 'facade'][]) for (const o of list) { const g = (o as unknown as { geometry?: { setDrawRange(a: number, b: number): void; attributes: { position: { count: number } } } }).geometry; if (g && g.attributes.position) decim.push({ g, base }) }
+    const applyTier = (t: Profile) => {
+      PR = PROF[t]; profId = t
+      st.setBudget(PR.maxPr, PR.mpx)
+      for (const d of decim) { const f = Math.min(1, d.base === 'facade' ? PR.facade / PR0.facade : PR.k / PR0.k), n = d.g.attributes.position.count; d.g.setDrawRange(0, Math.max(1, Math.floor(n * f))) }
+      ;(window as unknown as { __gugikStats: { profile: string } }).__gugikStats.profile = t
+    }
     // ground micro-detail streamed in tiles round the camera
     const GT = S && cfg.ground && P.grain > 0 ? groundTiles(S, cfg.ground, groundAt, (x, y) => isB(Math.floor((x - ox) / cell), Math.floor((y - oy) / cell)), DB) : null
     const tiles = new Map<string, Object3D[]>()
     const gDens = (small ? 70 : 170) * P.grain * (lite < 1 ? 0.4 : 1), tileR = small ? 2 : 3
+    // streamed scan tiles (64 m, LOD 1..3 on top of the base cloud): nearest first, denser near the camera, dropped far
+    // away so memory stays bounded; each tile fades in over ~1 s
+    const TI = (D.hdr as unknown as { tiles?: { dir: string; size: number } }).tiles
+    const sTiles = new Map<string, { lod: number; objs: Object3D[]; fade: { value: number }; loading: boolean }>()
+    let tileIdx: { size: number; nt: number; half: number; tiles: Record<string, number[]> } | null = null
+    if (TI && !opts.capture) fetch(`./data/${TI.dir}/index.json`).then((r) => r.json()).then((j) => { tileIdx = j }).catch(() => { /* base only */ })
+    const maxLod = small ? 2 : 3, [qsx, qsy, qsz] = D.hdr.scale as unknown as number[], [qox, qoy, qoz] = D.hdr.offset as unknown as number[]
+    const streamScan = (px: number, py: number) => {
+      if (!tileIdx || !TI) return
+      const T = tileIdx, want = (i: number, j: number) => { const cx = -T.half + (i + 0.5) * T.size, cy = -T.half + (j + 0.5) * T.size, d = Math.hypot(cx - px, cy - py); return d < 70 ? maxLod : d < 140 ? Math.min(maxLod, 2) : d < 210 ? 1 : 0 }
+      for (const [key, t] of sTiles) { const [i, j] = key.split('_').map(Number), w = want(i, j); if (!t.loading && w < t.lod) { for (const o of t.objs) { st.scene.remove(o); const m = o as unknown as { geometry: { dispose(): void }; material: { dispose(): void } }; m.geometry.dispose(); m.material.dispose() } sTiles.delete(key) } }
+      let inflight = [...sTiles.values()].filter((t) => t.loading).length
+      const cand = Object.keys(T.tiles).map((key) => { const [i, j] = key.split('_').map(Number); return { key, w: want(i, j), d: Math.hypot(-T.half + (i + 0.5) * T.size - px, -T.half + (j + 0.5) * T.size - py) } }).filter((c) => c.w > (sTiles.get(c.key)?.lod ?? 0)).sort((a2, b2) => a2.d - b2.d)
+      for (const c of cand) {
+        if (inflight >= 3) break
+        const cur = sTiles.get(c.key), lod = (cur?.lod ?? 0) + 1, cnt = T.tiles[c.key][lod - 1]
+        const entry = cur ?? { lod: 0, objs: [], fade: { value: 0 }, loading: false }
+        entry.loading = true; sTiles.set(c.key, entry); inflight++
+        if (!cnt) { entry.lod = lod; entry.loading = false; continue }
+        fetch(`./data/${TI.dir}/t_${c.key}_${lod}.bin`).then((r) => r.arrayBuffer()).then((ab) => {
+          const m = cnt, dv = new DataView(ab), u8 = new Uint8Array(ab), a1: number[] = [], a2: number[] = [], b1: number[] = [], b2: number[] = []
+          for (let q = 0; q < m; q++) colourPoint(u8[m * 6 + q], dv.getInt16(q * 2, true) * qsx + qox, dv.getInt16(m * 2 + q * 2, true) * qsy + qoy, dv.getInt16(m * 4 + q * 2, true) * qsz + qoz, u8[m * 7 + q * 3] / 255, u8[m * 7 + q * 3 + 1] / 255, u8[m * 7 + q * 3 + 2] / 255, a1, a2, b1, b2)
+          const F = { ...CU, uGain: { value: 0 } }, FV = { ...CV, uGain: { value: 0 } }
+          const os = [...(a1.length ? cloudObjects(({ P: new Float32Array(a1), C: new Float32Array(a2), T: null }) as unknown as Cloud, U, F, 0) : []), ...(b1.length ? cloudObjects(({ P: new Float32Array(b1), C: new Float32Array(b2), T: null }) as unknown as Cloud, U, FV, 0) : [])]
+          for (const o of os) { o.frustumCulled = false; st.scene.add(o) }
+          entry.objs.push(...os); entry.lod = lod; entry.loading = false
+          fades.push({ F, FV, t0: performance.now() })
+        }).catch(() => { entry.loading = false })
+      }
+    }
+    const fades: { F: CloudU; FV: CloudU; t0: number }[] = []
     const streamTiles = (px: number, py: number, budget: number) => {
       if (!GT) return
       const ctx = Math.floor(px / GT.TILE), cty = Math.floor(py / GT.TILE)
@@ -586,7 +631,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
       const br = (k: number) => 0.55 + 0.25 * Math.sin(phase * TAU * (3 + k) + k * 1.7) * Math.sin(phase * TAU * 7 + k)
       Ue.uLight.value = p.smoulder * PR.smoulder * br(0)
       for (let i = 0; i < 4; i++) { const q = lights[i]; if (q) setLight(U, i, q, [0.9 * p.smoulder * br(i), 0.35 * p.smoulder * br(i), 0.12 * p.smoulder * br(i)], 0.35); else setLight(U, i, [0, -999, 0], [0, 0, 0], 1) }
-      if (!opts.capture && !new URLSearchParams(location.search).get('profile') && !new URLSearchParams(location.search).get('tier')) { const now = performance.now(); if (prof.t) { const ms = now - prof.t, f = 1000 / Math.max(1, ms); prof.slow = f < 40 ? prof.slow + ms : 0; prof.fast = f > 57 ? prof.fast + ms : 0; if (prof.slow > 3000) stepTier(profId, -1); else if (prof.fast > 6000) { prof.fast = -1e12; stepTier(profId, 1) } } prof.t = now }
+      if (!opts.capture && !new URLSearchParams(location.search).get('profile') && !new URLSearchParams(location.search).get('tier')) { const now = performance.now(); if (prof.t) { const ms = now - prof.t, f = 1000 / Math.max(1, ms); prof.slow = f < 40 ? prof.slow + ms : 0; prof.fast = f > 57 ? prof.fast + ms : 0; if (prof.slow > 3000) { prof.slow = 0; const t = nextTier(profId, -1); if (t) applyTier(t) } else if (prof.fast > 6000) { prof.fast = -1e12; const t = nextTier(profId, 1); if (t) applyTier(t) } } prof.t = now }
       const loopS = p.loop || 100, dtN = Math.max(0.001, (((phase - lastPh) % 1 + 1) % 1) * loopS)
       if (audio && soundOn && lastPh >= 0) { audio.mix(p.ambient > 0 ? 1 : 0, p.ambient, 0, p.ambient); if (dtN < 0.5) audio.update(0, 0, 0.6, 0.5 + 0.5 * Math.sin(phase * TAU * 3), dtN) }
       lastPh = phase
@@ -601,7 +646,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
       if (route) { const r = route.at(walkT); px = r.x; py = r.y; dx = r.dx; dy = r.dy; ri = r.i } else { [px, py] = along(s); [dx, dy] = smoothDir(s) }
       const cutNow = route ? route.cutBetween(Tprev, walkT) : false
       if (cutNow) { scanT0 = walkT; flash = p.cutStyle >= 0.5 ? 3 : 0 }
-      streamTiles(px, py, tiles.size ? 1 : 49)
+      streamTiles(px, py, tiles.size ? 1 : 49); streamScan(px, py)
       const eye = p.eye > 0 ? p.eye : portrait ? cfg.tallEye : cfg.eye
       const gz = groundAt(px, py)
       st.setFov(p.camFov > 0 ? p.camFov : 55, p.camFov > 0 ? Math.min(p.camFov, PR.hfov) : PR.hfov)
@@ -626,6 +671,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
       CU.uFogK.value = 0.014 * PR.far; CV.uFogK.value = 0.014 * PR.far
       if (topView) { CU.uFogK.value = 0; CV.uFogK.value = 0; CU.uGain.value *= 2 }
       if (flash > 0) { CU.uGain.value *= 1 + flash * 0.5; flash-- }
+      { const now = performance.now(); for (let i = fades.length - 1; i >= 0; i--) { const f = fades[i], k = Math.min(1, (now - f.t0) / 1000); f.F.uGain.value = CU.uGain.value * k; f.FV.uGain.value = CV.uGain.value * k } }
       const v = route ? P.speed : Ltot / loopS
       CU.uVel.value = [dx * p.streak * v * 0.25, 0, -dy * p.streak * v * 0.25]
     }
