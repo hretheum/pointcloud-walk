@@ -548,7 +548,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
       const pitch = (p.camTilt * Math.PI) / 180
       const tg = W(px + lx * cfg.ahead * Math.cos(pitch), py + ly * cfg.ahead * Math.cos(pitch), gz + eye + Math.sin(pitch) * cfg.ahead)
       cam.lookAt(...tg)
-      ;(window as unknown as { __cam: unknown }).__cam = { pos, tg, gz, px, py, g00: groundAt(0, 0), roofHere: D.roof[gIdx(px, py)], idx: gIdx(px, py), ij: [Math.floor((px - ox) / cell), Math.floor((py - oy) / cell)], G, cell, ox, oy, gmin: Math.min(...D.ground.slice(0, 5000)), gmax: Math.max(...D.ground.slice(0, 5000)) }
+      ;(window as unknown as { __cam: unknown }).__cam = { pos, tg, gz, px, py, g00: groundAt(0, 0), roofHere: D.roof[gIdx(px, py)], idx: gIdx(px, py), ij: [Math.floor((px - ox) / cell), Math.floor((py - oy) / cell)], G, cell, ox, oy }
       if (topView) { cam.position.set(topView[0], topView[1], topView[2]); cam.lookAt(0, 0, 0) }
       cam.updateMatrixWorld()
       // street figures stand on the walk well ahead, facing the walker
