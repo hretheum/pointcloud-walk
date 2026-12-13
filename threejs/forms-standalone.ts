@@ -12,7 +12,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 }
 
 /** `cfg` lets other pages (the growth directions) bring their own knobs, panel sections and canvas label */
-export function startForm(form: FormId | string, mount: Mount, cfg: { knobs?: Knob[]; groups?: Record<string, string>; label?: string; lang?: 'pl' | 'en' } = {}): void {
+export function startForm(form: FormId | string, mount: Mount, cfg: { knobs?: Knob[]; groups?: Record<string, string>; label?: string; lang?: 'pl' | 'en'; limits?: (p: Record<string, number>) => Record<string, { min?: number }> } = {}): void {
   const T = cfg.lang === 'en' ? { knobs: 'Knobs', close: 'Close', pause: 'Pause', reset: 'Defaults', frame: '9:16 frame' } : { knobs: 'Pokrętła', close: 'Zamknij', pause: 'Pauza', reset: 'Domyślne', frame: 'Ramka 9:16' }
   const knobs = cfg.knobs ?? FORM_KNOBS[form as FormId]
   const groups = cfg.groups ?? (form === 'growth' ? GROUPS : {})
@@ -57,6 +57,20 @@ export function startForm(form: FormId | string, mount: Mount, cfg: { knobs?: Kn
     }
     return d
   }
+  // live limits a page may give (e.g. the lowest useful camera tilt for the current height): the track below the limit
+  // is greyed and the thumb cannot go there
+  const limited: { k: Knob; input: HTMLInputElement; out: HTMLOutputElement }[] = []
+  const refreshLimits = () => {
+    if (!cfg.limits) return
+    const lim = cfg.limits(p)
+    for (const { k, input, out } of limited) {
+      const m = lim[k.key]?.min
+      if (m === undefined) { input.style.background = ''; continue }
+      const pct = Math.max(0, Math.min(100, ((m - k.min) / (k.max - k.min)) * 100))
+      input.style.background = `linear-gradient(to right, rgba(120,120,128,.55) 0%, rgba(120,120,128,.55) ${pct}%, transparent ${pct}%)`
+      if (p[k.key] < m) { p[k.key] = Math.round(m * 1000) / 1000; input.value = String(p[k.key]); out.textContent = input.value; write() }
+    }
+  }
   for (const k of knobs) {
     const out = el('output', { textContent: String(p[k.key]) })
     const input = el('input', { type: 'range', min: String(k.min), max: String(k.max), step: String(k.step), value: String(p[k.key]) })
@@ -65,10 +79,13 @@ export function startForm(form: FormId | string, mount: Mount, cfg: { knobs?: Kn
       p[k.key] = Number(input.value)
       out.textContent = input.value
       write()
+      refreshLimits()
       if (k.rebuild) { clearTimeout(rebuildT); rebuildT = window.setTimeout(remount, 250) }
     })
     sectionOf(groups[k.key] ?? T.knobs).append(el('label', { className: 'knob' }, el('span', { textContent: k.label }), out, input))
+    limited.push({ k, input, out })
   }
+  refreshLimits()
   let paused = false
   const pause = el('button', { type: 'button', textContent: T.pause })
   pause.setAttribute('aria-pressed', 'false')
