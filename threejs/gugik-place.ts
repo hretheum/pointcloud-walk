@@ -497,7 +497,14 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Str
         const x = route.x[i], y = route.y[i], hx = route.x[i + 8] - x, hy = route.y[i + 8] - y, hl = Math.hypot(hx, hy) || 1, ux = hx / hl, uy = hy / hl
         const mx = route.x[i + 6], my = route.y[i + 6], mz = groundAt(mx, my) + eyeP
         let best: Spot | null = null, bs = 1e9
-        for (const w of winSpots) {
+        // candidate windows from the wall geometry itself (the same window grid as the facades: column of the pitch,
+        // first floor), not from the sampled facade points, so phones and desktops plan the same windows
+        const cands: Spot[] = []
+        for (const w of walls) { const ddx = w.x - x, ddy = w.y - y, al = ddx * ux + ddy * uy; if (al < 13 || al > 31 || Math.abs(ddx * uy - ddy * ux) > 17 || w.h1 - w.h0 < 7) continue
+          const tx = -w.ny, ty = w.nx, u = w.x * tx + w.y * ty, cu = Math.floor(u / cfg.pitch), du = (cu + 0.5) * cfg.pitch - u
+          if (Math.abs(du) > cell * 0.5) continue
+          cands.push({ c: W(w.x + tx * du, w.y + ty * du, w.h0 + cfg.plinth + cfg.storey + cfg.sill + cfg.winH / 2), u: [tx, 0, -ty], n: [w.nx, 0, -w.ny], hw: cfg.winW / 2, hh: cfg.winH / 2, kind: 0 }) }
+        for (const w of cands) {
           const wx = w.c[0], wy = -w.c[2], dx = wx - x, dy = wy - y, along = dx * ux + dy * uy, side = Math.abs(dx * uy - dy * ux)
           if (along < 14 || along > 30 || side > 16) continue
           const facing = (-(dx) * w.n[0] + dy * w.n[2]) / Math.hypot(dx, dy); if (facing < 0.35) continue
@@ -509,7 +516,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Str
         mutPlan.push({ spot: best, slot: 0, start: 0, dur: 4.5, seed: (i * 7.31) % 50, warm: i % 3 === 0 ? 1 : 0, label: 'route ' + i, x: 0, y: 0, dist: 0, t0: route.t[i], scale: 1.45, heatK: 1.6, idx: i })
       }
     }
-    ;(window as unknown as { __gugikMutPlan: unknown }).__gugikMutPlan = mutPlan.map((m) => ({ idx: m.idx, t0: +m.t0.toFixed(2) }))
+    ;(window as unknown as { __gugikMutPlan: unknown }).__gugikMutPlan = mutPlan.map((m) => ({ idx: m.idx, t0: +m.t0.toFixed(2), at: [+m.spot.c[0].toFixed(1), +m.spot.c[1].toFixed(1), +m.spot.c[2].toFixed(1)] }))
 
     // ---- assemble
     U.uAmb.value = 0.1; U.uFillW.value = 0.05
