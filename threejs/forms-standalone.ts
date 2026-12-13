@@ -12,7 +12,9 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 }
 
 /** `cfg` lets other pages (the growth directions) bring their own knobs, panel sections and canvas label */
-export function startForm(form: FormId | string, mount: Mount, cfg: { knobs?: Knob[]; groups?: Record<string, string>; label?: string } = {}): void {
+export function startForm(form: FormId | string, mount: Mount, cfg: { knobs?: Knob[]; groups?: Record<string, string>; label?: string; lang?: 'pl' | 'en' } = {}): void {
+  const EN = cfg.lang === 'en'
+  const T = { nogl: EN ? 'This browser has no WebGL, so the scene cannot be drawn here.' : 'Ta przeglądarka nie ma WebGL, więc scena się tu nie narysuje.', knobs: EN ? 'Knobs' : 'Pokrętła', reset: EN ? 'Defaults' : 'Domyślne', close: EN ? 'Close' : 'Zamknij' }
   const knobs = cfg.knobs ?? FORM_KNOBS[form as FormId]
   const groups = cfg.groups ?? (form === 'growth' ? GROUPS : {})
   const q = new URLSearchParams(location.search)
@@ -33,7 +35,7 @@ export function startForm(form: FormId | string, mount: Mount, cfg: { knobs?: Kn
     canvas.setAttribute('aria-label', cfg.label ?? 'Nocna aleja w parku jako forma generatywna')
     stage.append(canvas)
     engine = mount(canvas, () => p, { capture })
-    if (!engine) stage.append(el('p', { className: 'nogl', textContent: 'Ta przeglądarka nie ma WebGL, więc scena się tu nie narysuje.' }))
+    if (!engine) stage.append(el('p', { className: 'nogl', textContent: T.nogl }))
     ;(window as unknown as { __forms: unknown }).__forms = { renderAt: (t: number) => engine?.renderAt(t), loop: () => p.loop, ready: !!engine }
   }
   remount()
@@ -66,23 +68,23 @@ export function startForm(form: FormId | string, mount: Mount, cfg: { knobs?: Kn
       write()
       if (k.rebuild) { clearTimeout(rebuildT); rebuildT = window.setTimeout(remount, 250) }
     })
-    sectionOf(groups[k.key] ?? 'Pokrętła').append(el('label', { className: 'knob' }, el('span', { textContent: k.label }), out, input))
+    sectionOf(groups[k.key] ?? T.knobs).append(el('label', { className: 'knob' }, el('span', { textContent: k.label }), out, input))
   }
   let paused = false
   const pause = el('button', { type: 'button', textContent: 'Pauza' })
   pause.setAttribute('aria-pressed', 'false')
   pause.addEventListener('click', () => { paused = !paused; engine?.setPaused(paused); pause.setAttribute('aria-pressed', String(paused)) })
-  const reset = el('button', { type: 'button', textContent: 'Domyślne' })
+  const reset = el('button', { type: 'button', textContent: T.reset })
   reset.addEventListener('click', () => { location.search = '' })
   const frameB = el('button', { type: 'button', textContent: 'Ramka 9:16' })
   frameB.setAttribute('aria-pressed', String(document.body.classList.contains('frame')))
   frameB.addEventListener('click', () => { const on = document.body.classList.toggle('frame'); frameB.setAttribute('aria-pressed', String(on)) })
   panel.append(el('div', { className: 'actions' }, pause, frameB, reset))
-  const toggle = el('button', { type: 'button', id: 'knobsToggle', textContent: 'Pokrętła' })
+  const toggle = el('button', { type: 'button', id: 'knobsToggle', textContent: T.knobs })
   const sync = () => {
     const open = !document.body.classList.contains('noknobs')
     toggle.setAttribute('aria-expanded', String(open))
-    toggle.textContent = open ? 'Zamknij' : 'Pokrętła'
+    toggle.textContent = open ? T.close : T.knobs
   }
   toggle.addEventListener('click', () => { document.body.classList.toggle('noknobs'); sync() })
   sync()

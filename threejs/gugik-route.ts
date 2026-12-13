@@ -22,10 +22,10 @@ export interface Route {
   cutBetween(t0: number, t1: number): boolean
 }
 
-export function buildRoute(S: Streets, o: { seed: number; speed: number; turnRate: number; wander: number; square: [number, number]; lenM?: number; inside: (x: number, y: number) => boolean }): Route {
+export function buildRoute(S: Streets, o: { foot?: boolean; seed: number; speed: number; turnRate: number; wander: number; square: [number, number]; lenM?: number; inside: (x: number, y: number) => boolean }): Route {
   const rand = seeded(o.seed)
   // the drivable graph: adjacency from the route-eligible edges
-  const E = S.edges.filter((e) => DRIVE.has(e.hw) && e.pts.length >= 2 && e.pts.some(([x, y]) => o.inside(x, y)))
+  const E = S.edges.filter((e) => (DRIVE.has(e.hw) || (o.foot && (e.hw === 'footway' || e.hw === 'path' || e.hw === 'steps'))) && e.pts.length >= 2 && e.pts.some(([x, y]) => o.inside(x, y)))
   const adj = new Map<number, number[]>()
   E.forEach((e, i) => { for (const v of [e.a, e.b]) (adj.get(v) ?? adj.set(v, []).get(v)!).push(i) })
   // keep the largest connected part

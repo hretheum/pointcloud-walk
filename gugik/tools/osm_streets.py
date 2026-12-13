@@ -4,13 +4,13 @@
   python3 osm_streets.py --zone 6 --centre 6577150 5567890 --size 400 --out slask-streets.json
 
 Data: OpenStreetMap contributors, ODbL (credit on the page). Fetched from the Overpass API (stdlib only).
-Coordinates: PL-2000 zone `--zone` (EPSG:2176..2179), or PL-1992 with --zone 0. Ways are split at shared nodes into
+Coordinates: PL-2000 zone `--zone` (EPSG:2176..2179), PL-1992 with --zone 0, or UTM north zone `--utm N` (e.g. 31 for ICGC data). Ways are split at shared nodes into
 edges; nodes with degree != 2 become graph nodes. Each edge keeps its polyline, highway type, surface and width.
 """
 import argparse, json, math, urllib.parse, urllib.request
 
 a = argparse.ArgumentParser()
-a.add_argument('--zone', type=int, required=True); a.add_argument('--centre', type=float, nargs=2, required=True)
+a.add_argument('--zone', type=int, default=-1); a.add_argument('--utm', type=int, default=0); a.add_argument('--centre', type=float, nargs=2, required=True)
 a.add_argument('--size', type=float, default=400); a.add_argument('--out', required=True)
 a = a.parse_args()
 
@@ -22,9 +22,9 @@ def tm(lat, lon, k0, lon0, fe, fn):
     x = k0 * N * (Aa + (1 - T + C) * Aa**3 / 6 + (5 - 18 * T + T * T + 72 * C - 58 * EP2) * Aa**5 / 120)
     y = k0 * (M(p) + N * math.tan(p) * (Aa * Aa / 2 + (5 - T + 9 * C + 4 * C * C) * Aa**4 / 24 + (61 - 58 * T + T * T + 600 * C - 330 * EP2) * Aa**6 / 720))
     return x + fe, y + fn
-proj = (lambda la, lo: tm(la, lo, 0.9993, math.radians(19), 500000, -5300000)) if a.zone == 0 else (lambda la, lo: tm(la, lo, 0.999923, math.radians(3 * a.zone), a.zone * 1e6 + 500000, 0))
+proj = (lambda la, lo: tm(la, lo, 0.9996, math.radians(6 * a.utm - 183), 500000, 0)) if a.utm else (lambda la, lo: tm(la, lo, 0.9993, math.radians(19), 500000, -5300000)) if a.zone == 0 else (lambda la, lo: tm(la, lo, 0.999923, math.radians(3 * a.zone), a.zone * 1e6 + 500000, 0))
 def inv(E, N):
-    la, lo = 52.0, 19.0 if a.zone == 0 else 3 * a.zone
+    la, lo = (41.0, 6 * a.utm - 183) if a.utm else (52.0, 19.0 if a.zone == 0 else 3 * a.zone)
     for _ in range(60):
         e, n = proj(la, lo); la += (N - n) / 111200; lo += (E - e) / (111200 * math.cos(math.radians(la)))
     return la, lo

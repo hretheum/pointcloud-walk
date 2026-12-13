@@ -16,6 +16,7 @@ import { Flora } from './growth-district-flora'
 import { districtMutants, type Spot } from './growth-district-mutants'
 import { buildRoute, seeded, type Streets } from './gugik-route'
 import { groundTiles, type GroundStyle } from './gugik-ground'
+import { PlaceSoundscape, type PlaceSound } from './gugik-audio'
 
 // ---------------------------------------------------------------------------------------------------- the data file
 export interface PlaceData {
@@ -64,6 +65,8 @@ export interface PlaceCfg {
   square?: [number, number]; ground?: GroundStyle
   /** the walk stays within routeR metres of routeC (the estate itself, not the roads round it) */
   routeC?: [number, number]; routeR?: number
+  /** walk footpaths too (courtyards, terraces); the data credit line (default: GUGiK) */
+  foot?: boolean; source?: string
   /** knob defaults of this place per device class (Eryk's tuning on desktop; phones adapted for readability) */
   defaults?: { desktop?: Record<string, number>; phone?: Record<string, number> }
   /** sheet ids and the scan year for the on-screen credit */
@@ -71,10 +74,12 @@ export interface PlaceCfg {
 }
 
 // ---------------------------------------------------------------------------------------------------- device profiles
-type Profile = 'phone-low' | 'phone-high' | 'desktop'
-const PROFILES: Profile[] = ['phone-low', 'phone-high', 'desktop']
+type Profile = 'phone-low' | 'phone-high' | 'desktop-low' | 'desktop-mid' | 'desktop'
+const PROFILES: Profile[] = ['phone-low', 'phone-high', 'desktop-low', 'desktop-mid', 'desktop']
+export const isDesktop = (p: Profile) => p.startsWith('desktop')
+/** ?tier= (or the older ?profile=) forces a tier for testing; otherwise the stored tier, else the device class */
 export function detectProfile(): Profile {
-  const q = new URLSearchParams(location.search).get('profile') as Profile | null
+  const sp = new URLSearchParams(location.search), q = (sp.get('tier') ?? sp.get('profile')) as Profile | null
   if (q && PROFILES.includes(q)) return q
   try { const s = localStorage.getItem('gugik-profile') as Profile | null; if (s && PROFILES.includes(s)) return s } catch { /* private mode */ }
   const w = Math.min(screen.width, screen.height), coarse = matchMedia('(pointer: coarse)').matches
@@ -83,55 +88,64 @@ export function detectProfile(): Profile {
   const cores = navigator.hardwareConcurrency || 4, mem = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 4, dpr = devicePixelRatio || 1
   return cores >= 6 && mem >= 4 && dpr >= 2.5 ? 'phone-high' : 'phone-low'
 }
+/**
+ * What each tier changes. Desktop tiers cut in this order: pixel ratio (maxPr, mpx), then the point budget (k) and
+ * the far distance (far: fog grows), then mycelium and plant density (flora) and window smoulder (smoulder).
+ * Composition, camera and the viewer's knobs never change.
+ */
 const PROF = {
-  desktop: { bright: 1, floor: 0, facade: 1, k: 1, ptK: 1, thick: 1, gain: 1, smoulder: 1, maxPr: undefined as number | undefined, mpx: undefined as number | undefined, hfov: 50, eyeK: 1, maxWin: 45, flora: 1 },
-  'phone-high': { bright: 1.7, floor: 0.45, facade: 0.55, k: 0.7, ptK: 1.7, thick: 1.4, gain: 1.15, smoulder: 1.25, maxPr: 2, mpx: 1.9e6, hfov: 40, eyeK: 1.35, maxWin: 32, flora: 0.6 },
-  'phone-low': { bright: 1.7, floor: 0.45, facade: 0.4, k: 0.5, ptK: 1.8, thick: 1.4, gain: 1.2, smoulder: 1.25, maxPr: 1.5, mpx: 1.1e6, hfov: 40, eyeK: 1.35, maxWin: 30, flora: 0.45 },
+  desktop: { bright: 1, floor: 0, facade: 1, k: 1, far: 1, ptK: 1, thick: 1, gain: 1, smoulder: 1, maxPr: undefined as number | undefined, mpx: undefined as number | undefined, hfov: 50, eyeK: 1, maxWin: 45, flora: 1 },
+  'desktop-mid': { bright: 1, floor: 0, facade: 0.85, k: 0.85, far: 1.2, ptK: 1.1, thick: 1, gain: 1.05, smoulder: 1, maxPr: 1.25, mpx: 2.0e6, hfov: 50, eyeK: 1, maxWin: 45, flora: 0.9 },
+  'desktop-low': { bright: 1, floor: 0, facade: 0.55, k: 0.6, far: 1.6, ptK: 1.3, thick: 1.1, gain: 1.12, smoulder: 0.8, maxPr: 1, mpx: 1.3e6, hfov: 50, eyeK: 1.1, maxWin: 40, flora: 0.6 },
+  'phone-high': { bright: 1.7, floor: 0.45, facade: 0.55, k: 0.7, far: 1, ptK: 1.7, thick: 1.4, gain: 1.15, smoulder: 1.25, maxPr: 2, mpx: 1.9e6, hfov: 40, eyeK: 1.35, maxWin: 32, flora: 0.6 },
+  'phone-low': { bright: 1.7, floor: 0.45, facade: 0.4, k: 0.5, far: 1, ptK: 1.8, thick: 1.4, gain: 1.2, smoulder: 1.25, maxPr: 1.5, mpx: 1.1e6, hfov: 40, eyeK: 1.35, maxWin: 30, flora: 0.45 },
 }
-function stepDown(id: Profile) {
-  const i = PROFILES.indexOf(id) - 1
-  if (i < 0) return
+/** one tier down (never across the device class) or up (at most once per session); the scene reloads */
+function stepTier(id: Profile, dir: -1 | 1) {
+  const i = PROFILES.indexOf(id) + dir
+  if (i < 0 || i >= PROFILES.length || isDesktop(PROFILES[i]) !== isDesktop(id)) return
+  if (dir > 0) { try { if (sessionStorage.getItem('gugik-stepped-up')) return; sessionStorage.setItem('gugik-stepped-up', '1') } catch { return } }
   try { localStorage.setItem('gugik-profile', PROFILES[i]) } catch { return }
   location.reload()
 }
 
 // ---------------------------------------------------------------------------------------------------- knobs
 export const knobs: Knob[] = [
-  { key: 'loop', label: 'Cykl grzybni i nagrania (s)', def: 110, min: 40, max: 300, step: 5 },
-  { key: 'speed', label: 'Prędkość spaceru (m/s)', def: 3.2, min: 0.5, max: 12, step: 0.1, rebuild: true },
-  { key: 'turnRate', label: 'Skręty: ostrość (mała = łagodne łuki)', def: 1, min: 0.2, max: 3, step: 0.05, rebuild: true },
-  { key: 'wander', label: 'Wędrówka: 0 wraca na plac, 1 zwiedza', def: 0.55, min: 0, max: 1, step: 0.05, rebuild: true },
-  { key: 'cutStyle', label: 'Cięcie przy zawracaniu: 0 twarde, 1 z falą skanu', def: 1, min: 0, max: 1, step: 1 },
-  { key: 'route', label: 'Trasa (ziarno; 0 = losowa przy wczytaniu)', def: 0, min: 0, max: 99999, step: 1, rebuild: true },
-  { key: 'grain', label: 'Szczegóły nawierzchni (kostka, płyty, krawężniki)', def: 1, min: 0, max: 2, step: 0.05, rebuild: true },
-  { key: 'eye', label: 'Wysokość kamery nad ulicą (m, 0 = miejsca)', def: 0, min: 0, max: 40, step: 0.5 },
-  { key: 'camTilt', label: 'Pochylenie kamery (°)', def: -6, min: -35, max: 15, step: 1 },
-  { key: 'camFov', label: 'Kąt widzenia (°, 0 = auto)', def: 0, min: 0, max: 110, step: 1 },
-  { key: 'streak', label: 'Smugi ruchu', def: 0.15, min: 0, max: 3, step: 0.05 },
-  { key: 'scan', label: 'Fala skanu', def: 1.6, min: 0, max: 2, step: 0.05 },
-  { key: 'gain', label: 'Jasność punktów', def: 0.8, min: 0.2, max: 3, step: 0.05 },
-  { key: 'bright', label: 'Ekspozycja (0 = auto: telefon jaśniej)', def: 0, min: 0, max: 3, step: 0.05 },
-  { key: 'light', label: 'Jasność nici (grzybnia, rośliny)', def: 1.9, min: 0.3, max: 2.5, step: 0.05 },
-  { key: 'embers', label: 'Tlące się okna', def: 6, min: 0, max: 14, step: 1, rebuild: true },
-  { key: 'smoulder', label: 'Siła tlenia', def: 1.9, min: 0, max: 3, step: 0.05 },
-  { key: 'decay', label: 'Rozpad (ślady czasu)', def: 1.6, min: 0, max: 2, step: 0.05, rebuild: true },
-  { key: 'seed', label: 'Ziarno', def: 7, min: 1, max: 99, step: 1, rebuild: true },
-  { key: 'plants', label: 'Rośliny (sukcesja)', def: 2, min: 0, max: 2.5, step: 0.05, rebuild: true },
-  { key: 'veg', label: 'Punkty zieleni ze skanu', def: 0.5, min: 0, max: 1, step: 0.05 },
-  { key: 'veins', label: 'Grzybnia (gęstość)', def: 2, min: 0.3, max: 2.5, step: 0.05, rebuild: true },
-  { key: 'thick', label: 'Grubość nici', def: 0.5, min: 0.4, max: 3, step: 0.05 },
-  { key: 'mutants', label: 'Mutanci: obecność i częstość (0 = brak)', def: 1, min: 0, max: 3, step: 0.1 },
-  { key: 'eyes', label: 'Żar oczu', def: 3, min: 0, max: 3, step: 0.05 },
-  { key: 'ambient', label: 'Głośność: tło (wiatr, zwierzęta, mutacje)', def: 0.35, min: 0, max: 1.5, step: 0.05 },
-  { key: 'facade', label: 'Gęstość fasad (podniesionych z obrysu dachów)', def: 1, min: 0.2, max: 2, step: 0.05, rebuild: true },
-  { key: 'detail', label: 'Gęstość chmury ze skanu', def: 1, min: 0.1, max: 1, step: 0.05, rebuild: true },
+  { key: 'loop', label: 'Mycelium and recording cycle (s)', def: 110, min: 40, max: 300, step: 5 },
+  { key: 'speed', label: 'Walking speed (m/s)', def: 3.2, min: 0.5, max: 12, step: 0.1, rebuild: true },
+  { key: 'turnRate', label: 'Turns: sharpness (low = gentle arcs)', def: 1, min: 0.2, max: 3, step: 0.05, rebuild: true },
+  { key: 'wander', label: 'Wander: 0 keeps returning to the square, 1 explores', def: 0.55, min: 0, max: 1, step: 0.05, rebuild: true },
+  { key: 'cutStyle', label: 'Cut at reversals: 0 hard, 1 with a scan flash', def: 1, min: 0, max: 1, step: 1 },
+  { key: 'route', label: 'Route (seed; 0 = random on load)', def: 0, min: 0, max: 99999, step: 1, rebuild: true },
+  { key: 'grain', label: 'Ground detail (setts, slabs, kerbs)', def: 1, min: 0, max: 2, step: 0.05, rebuild: true },
+  { key: 'eye', label: 'Camera height above the street (m, 0 = the place default)', def: 0, min: 0, max: 40, step: 0.5 },
+  { key: 'camTilt', label: 'Camera tilt (°)', def: -6, min: -35, max: 15, step: 1 },
+  { key: 'camFov', label: 'Field of view (°, 0 = auto)', def: 0, min: 0, max: 110, step: 1 },
+  { key: 'streak', label: 'Motion streaks', def: 0.15, min: 0, max: 3, step: 0.05 },
+  { key: 'scan', label: 'Scan wave', def: 1.6, min: 0, max: 2, step: 0.05 },
+  { key: 'gain', label: 'Point brightness', def: 0.8, min: 0.2, max: 3, step: 0.05 },
+  { key: 'bright', label: 'Exposure (0 = auto: brighter on phones)', def: 0, min: 0, max: 3, step: 0.05 },
+  { key: 'light', label: 'Strand brightness (mycelium, plants)', def: 1.9, min: 0.3, max: 2.5, step: 0.05 },
+  { key: 'embers', label: 'Smouldering windows', def: 6, min: 0, max: 14, step: 1, rebuild: true },
+  { key: 'smoulder', label: 'Smoulder strength', def: 1.9, min: 0, max: 3, step: 0.05 },
+  { key: 'decay', label: 'Decay (marks of time)', def: 1.6, min: 0, max: 2, step: 0.05, rebuild: true },
+  { key: 'seed', label: 'World seed', def: 7, min: 1, max: 99, step: 1, rebuild: true },
+  { key: 'plants', label: 'Plants (succession)', def: 2, min: 0, max: 2.5, step: 0.05, rebuild: true },
+  { key: 'veg', label: 'Scanned vegetation points', def: 0.5, min: 0, max: 1, step: 0.05 },
+  { key: 'veins', label: 'Mycelium (density)', def: 2, min: 0.3, max: 2.5, step: 0.05, rebuild: true },
+  { key: 'thick', label: 'Strand thickness', def: 0.5, min: 0.4, max: 3, step: 0.05 },
+  { key: 'mutants', label: 'Mutants: presence and frequency (0 = none)', def: 1, min: 0, max: 3, step: 0.1 },
+  { key: 'eyes', label: 'Eye glow', def: 3, min: 0, max: 3, step: 0.05 },
+  { key: 'ambient', label: 'Volume: night soundscape (bed, sounds, mutations)', def: 0.35, min: 0, max: 1.5, step: 0.05 },
+  { key: 'facade', label: 'Facade density (raised from the roof outline)', def: 1, min: 0.2, max: 2, step: 0.05, rebuild: true },
+  { key: 'detail', label: 'Scanned cloud density', def: 1, min: 0.1, max: 1, step: 0.05, rebuild: true },
 ]
 export const groups: Record<string, string> = {
-  loop: 'Spacer i kamera', speed: 'Spacer i kamera', turnRate: 'Spacer i kamera', wander: 'Spacer i kamera', cutStyle: 'Spacer i kamera', route: 'Spacer i kamera', grain: 'Jakość', eye: 'Spacer i kamera', camTilt: 'Spacer i kamera', camFov: 'Spacer i kamera', streak: 'Spacer i kamera', scan: 'Spacer i kamera',
-  gain: 'Światło', bright: 'Światło', light: 'Światło', embers: 'Światło', smoulder: 'Światło',
-  decay: 'Budynki i rozpad', seed: 'Budynki i rozpad', facade: 'Budynki i rozpad',
-  plants: 'Roślinność i grzybnia', veg: 'Roślinność i grzybnia', veins: 'Roślinność i grzybnia', thick: 'Roślinność i grzybnia',
-  mutants: 'Mutanci', eyes: 'Mutanci', ambient: 'Dźwięk', detail: 'Jakość',
+  loop: 'Walk and camera', speed: 'Walk and camera', turnRate: 'Walk and camera', wander: 'Walk and camera', cutStyle: 'Walk and camera', route: 'Walk and camera', grain: 'Quality', eye: 'Walk and camera', camTilt: 'Walk and camera', camFov: 'Walk and camera', streak: 'Walk and camera', scan: 'Walk and camera',
+  gain: 'Light', bright: 'Light', light: 'Light', embers: 'Light', smoulder: 'Light',
+  decay: 'Buildings and decay', seed: 'Buildings and decay', facade: 'Buildings and decay',
+  plants: 'Vegetation and mycelium', veg: 'Vegetation and mycelium', veins: 'Vegetation and mycelium', thick: 'Vegetation and mycelium',
+  mutants: 'Mutants', eyes: 'Mutants', ambient: 'Sound', detail: 'Quality',
 }
 
 const soundState = { on: false }
@@ -141,7 +155,7 @@ const MOON = [-0.45, 0.75, 0.48]
 export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Streets | null = null) {
   return (canvas: HTMLCanvasElement, getProps: () => Props, opts: { capture?: boolean } = {}) => mountKit(canvas, getProps, { ...opts, background: 0x010204 }, (st) => {
     const T0 = performance.now()
-    const P = getProps(), rand = makeRand(P.seed), PR = PROF[profId], small = profId !== 'desktop'
+    const P = getProps(), rand = makeRand(P.seed), PR = PROF[profId], small = !isDesktop(profId)
     st.setBudget(PR.maxPr, PR.mpx)
     const cam = st.persp(55, PR.hfov)
     const U = st.U
@@ -216,7 +230,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
     let routeSeed = P.route
     if (S && !routeSeed) { routeSeed = 1 + Math.floor(Math.random() * 99998); if (!opts.capture) { const q = new URLSearchParams(location.search); q.set('route', String(routeSeed)); history.replaceState(null, '', '?' + q.toString()) } P.route = routeSeed }
     const half = -ox
-    const route = S ? buildRoute(S, { seed: routeSeed, speed: P.speed, turnRate: P.turnRate, wander: P.wander, square: cfg.square ?? [0, 0], inside: (x, y) => Math.abs(x) < half - 12 && Math.abs(y) < half - 12 && Math.hypot(x - (cfg.routeC ?? [0, 0])[0], y - (cfg.routeC ?? [0, 0])[1]) < (cfg.routeR ?? 1e9) }) : null
+    const route = S ? buildRoute(S, { foot: cfg.foot, seed: routeSeed, speed: P.speed, turnRate: P.turnRate, wander: P.wander, square: cfg.square ?? [0, 0], inside: (x, y) => Math.abs(x) < half - 12 && Math.abs(y) < half - 12 && Math.hypot(x - (cfg.routeC ?? [0, 0])[0], y - (cfg.routeC ?? [0, 0])[1]) < (cfg.routeR ?? 1e9) }) : null
     // distance to the streets (or the drawn path) on the grid, for densities and placement
     const sdist = new Float32Array(G * G).fill(1e6)
     {
@@ -237,7 +251,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
     void pathD0
     // ---- scanned points by class
     const sP: number[] = [], sC: number[] = [], vP: number[] = [], vC: number[] = []
-    const take = Math.max(1, Math.round(1 / Math.max(0.05, P.detail)))
+    const take = Math.max(1, Math.round(1 / Math.max(0.05, P.detail * (small ? 1 : PR.k))))
     const mix = cfg.rgbMix
     for (let i = 0; i < D.n; i += take) {
       const c = D.cls[i], x = D.x[i], y = D.y[i], z = D.z[i]
@@ -492,26 +506,40 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
       metal: walls.filter(() => rand() < 0.005).slice(0, 12).map((w) => W(w.x, w.y, w.h1)), buildings: walls.filter(() => rand() < 0.004).slice(0, 20).map((w) => W(w.x, w.y, (w.h0 + w.h1) / 2)),
     }
     if (!anchors.frogs.length) anchors.frogs = [[0, 0, 0]]
+    // each place has its own night: the zone's generic voices are switched off (no anchors), the place's own run instead
+    const sq = cfg.square ?? [0, 0], few = <T,>(a: T[], n: number) => a.filter(() => rand() < Math.min(1, (n * 3) / Math.max(1, a.length))).slice(0, n)
+    const placeAnchors: Record<string, V3[]> = {
+      windows: anchors.windows, drips: anchors.drips, square: [W(sq[0], sq[1], groundAt(sq[0], sq[1]))],
+      roofs: few(walls, 30).map((w) => W(w.x, w.y, w.h1 + 0.5)), stairs: few(walls, 25).map((w) => W(w.x, w.y, w.h0 + 1.5)),
+      mills: few(walls.filter((w) => w.h1 - w.h0 > 9), 20).map((w) => W(w.x, w.y, w.h0 + 4)),
+      arcades: few(walls.filter((w) => Math.hypot(w.x - sq[0], w.y - sq[1]) < 90), 20).map((w) => W(w.x, w.y, w.h0 + 2)),
+      courts: grassSpots.length ? grassSpots : anchors.frogs, avenues: few(SP.length ? SP : [[0, 0]], 40).map(([x, y]) => W(x, y, groundAt(x, y))),
+      water: anchors.frogs,
+    }
+    if (!placeAnchors.mills.length) placeAnchors.mills = placeAnchors.stairs
+    const zoneAnchors: Record<string, V3[]> = {}
+    let scape: PlaceSoundscape | null = null
     if (!opts.capture) {
       document.querySelector('.ctl')?.remove()
       const bar = document.createElement('div'); bar.className = 'ctl'
       const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-pressed', 'false')
       b.addEventListener('click', () => {
         if (!audio) audio = districtAudio()
-        audio.setAnchors(anchors)
+        audio.setAnchors(zoneAnchors)
         soundOn = !soundOn; soundState.on = soundOn; audio.live = soundOn
-        if (soundOn) { const au = audio; void unlockAudio(au).then(() => { if (au.ctx.state !== 'running' && soundState.on) { soundOn = false; soundState.on = false; au.live = false; b.textContent = '♪ Włącz dźwięk (dotknij jeszcze raz)'; b.setAttribute('aria-pressed', 'false') } }) }
+        if (soundOn) { const au = audio; void unlockAudio(au).then(() => { if (au.ctx.state !== 'running' && soundState.on) { soundOn = false; soundState.on = false; au.live = false; b.textContent = '♪ Sound on (tap again)'; b.setAttribute('aria-pressed', 'false') } }) }
         else { releaseAudio(); const au = audio; au.out.gain.cancelScheduledValues(au.ctx.currentTime); au.out.gain.setValueAtTime(0, au.ctx.currentTime); setTimeout(() => { if (!soundState.on) void au.ctx.suspend() }, 250) }
-        b.textContent = soundOn ? '♪ Wycisz' : '♪ Włącz dźwięk'; b.setAttribute('aria-pressed', String(soundOn))
+        b.textContent = soundOn ? '♪ Mute' : '♪ Sound on'; b.setAttribute('aria-pressed', String(soundOn))
       })
-      b.textContent = soundOn ? '♪ Wycisz' : '♪ Włącz dźwięk'; b.setAttribute('aria-pressed', String(soundOn))
+      b.textContent = soundOn ? '♪ Mute' : '♪ Sound on'; b.setAttribute('aria-pressed', String(soundOn))
       bar.append(b); document.body.append(bar)
     }
-    if (audio) audio.setAnchors(anchors)
+    if (audio) audio.setAnchors(zoneAnchors)
+    void anchors
     ;(window as unknown as { __audio: unknown }).__audio = { rms: () => (audio ? rms(audio) : 0), state: () => audio?.ctx.state ?? 'none' }
     ;(window as unknown as { __gugikStats: unknown }).__gugikStats = { osmShift: S ? (S as unknown as { shift?: number[] }).shift : null, route: routeSeed, routeKm: route ? Math.round(route.x.length / 100) / 10 : 0, routeMin: route ? Math.round(route.T / 60) : 0, pathM: Math.round(Ltot), profile: profId, scanned: sP.length / 3, facade: fP.length / 3, veg: vP.length / 3, walls: walls.length, windows: wins.length, trees: trees.length, strands: net.E.length + plants.E.length, buildMs: Math.round(performance.now() - T0), R0 }
 
-    const prof = { slow: 0, t: 0 }
+    const prof = { slow: 0, fast: 0, t: 0 }
     // random start over the whole walk (every load), or ?start=<metres along the route>; rejected: within 40 m of the
     // data edge, not on a straight stretch of 30 m, a dead end (cut) within 25 m ahead, a wall within 15 m in the gaze;
     // among the good ones prefer a smouldering window and dark windows (mutant spots) in view for the first frame
@@ -556,7 +584,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
       const br = (k: number) => 0.55 + 0.25 * Math.sin(phase * TAU * (3 + k) + k * 1.7) * Math.sin(phase * TAU * 7 + k)
       Ue.uLight.value = p.smoulder * PR.smoulder * br(0)
       for (let i = 0; i < 4; i++) { const q = lights[i]; if (q) setLight(U, i, q, [0.9 * p.smoulder * br(i), 0.35 * p.smoulder * br(i), 0.12 * p.smoulder * br(i)], 0.35); else setLight(U, i, [0, -999, 0], [0, 0, 0], 1) }
-      if (!opts.capture && !new URLSearchParams(location.search).get('profile')) { const now = performance.now(); if (prof.t) { const f = 1000 / Math.max(1, now - prof.t); prof.slow = f < 40 ? prof.slow + (now - prof.t) : 0; if (prof.slow > 3000 && profId !== 'desktop') stepDown(profId) } prof.t = now }
+      if (!opts.capture && !new URLSearchParams(location.search).get('profile') && !new URLSearchParams(location.search).get('tier')) { const now = performance.now(); if (prof.t) { const ms = now - prof.t, f = 1000 / Math.max(1, ms); prof.slow = f < 40 ? prof.slow + ms : 0; prof.fast = f > 57 ? prof.fast + ms : 0; if (prof.slow > 3000) stepTier(profId, -1); else if (prof.fast > 6000) { prof.fast = -1e12; stepTier(profId, 1) } } prof.t = now }
       const loopS = p.loop || 100, dtN = Math.max(0.001, (((phase - lastPh) % 1 + 1) % 1) * loopS)
       if (audio && soundOn && lastPh >= 0) { audio.mix(p.ambient > 0 ? 1 : 0, p.ambient, 0, p.ambient); if (dtN < 0.5) audio.update(0, 0, 0.6, 0.5 + 0.5 * Math.sin(phase * TAU * 3), dtN) }
       lastPh = phase
@@ -588,10 +616,11 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
       const streetSp: Spot[] = []
       for (let k = 0; k < 8; k++) { const [qx, qy] = route ? route.ahead(ri, 25 + k * 6) : along(s + 25 + k * 6), side = k % 2 ? 2.5 : -2.5, cx = qx + -dy * side, cy = qy + dx * side, nx = px - cx, ny = py - cy, nl = Math.hypot(nx, ny) || 1; streetSp.push({ c: W(cx, cy, groundAt(cx, cy)), u: [-ny / nl, 0, -nx / nl], n: [nx / nl, 0, -ny / nl], hw: 1, hh: 1, kind: 2 }) }
       M.update(Math.min(0.5, dtN), cam, p.mutants, p.eyes, () => streetSp)
-      if (audio && soundOn) audio.night(Math.min(0.5, dtN), pos, [lx, 0, -ly])
+      if (audio && soundOn) { audio.night(Math.min(0.5, dtN), pos, [lx, 0, -ly]); if (!scape || scape.a !== audio) scape = new PlaceSoundscape(audio, cfg.id as PlaceSound, placeAnchors); scape.update(Math.min(0.5, dtN), pos, [lx, 0, -ly]) }
       const ex = p.bright > 0 ? p.bright : PR.bright
       CU.uGain.value = p.gain * PR.gain * ex; CU.uFloor!.value = PR.floor; CU.uPtK!.value = PR.ptK; CU.uScanO.value = [pos[0], 0, pos[2]]; CU.uScanR.value = p.scan > 0 ? (walkT - scanT0 < 4 ? (walkT - scanT0) * 22 : ((phase * 6) % 1) * 90) : (walkT - scanT0 < 3 && p.cutStyle >= 0.5 ? (walkT - scanT0) * 22 : 1e4)
       CV.uGain.value = CU.uGain.value * p.veg; CV.uFloor!.value = PR.floor * p.veg; CV.uPtK!.value = PR.ptK; CV.uScanO.value = CU.uScanO.value; CV.uScanR.value = CU.uScanR.value
+      CU.uFogK.value = 0.014 * PR.far; CV.uFogK.value = 0.014 * PR.far
       if (topView) { CU.uFogK.value = 0; CV.uFogK.value = 0; CU.uGain.value *= 2 }
       if (flash > 0) { CU.uGain.value *= 1 + flash * 0.5; flash-- }
       const v = route ? P.speed : Ltot / loopS

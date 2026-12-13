@@ -60,4 +60,19 @@ export const PLACES: Record<string, PlaceCfg> = {
     },
     credit: 'GUGiK, dane pomiarowe LIDAR 2024 (arkusze 6.163.33.20.1, 6.163.33.19.2)',
   },
+  corbero: {
+    id: 'corbero', name: 'Espai Xavier Corberó, Esplugues de Llobregat', label: 'The Corberó complex in Esplugues de Llobregat as a point cloud from the ICGC airborne scan',
+    // white-concrete arches and vaults, warm ember windows; airborne data: roofs, courtyards and pools, no interiors
+    wall: [0.5, 0.49, 0.46], roofC: [0.2, 0.2, 0.19], groundC: [0.15, 0.14, 0.13], vegC: [0.04, 0.09, 0.04], rgbMix: 0.3,
+    storey: 3.6, pitch: 3.0, winW: 1.3, winH: 2.4, sill: 0.4, plinth: 0.5, arch: 0.6,
+    path: [[-40, -40], [40, -40], [40, 40], [-40, 40]], square: [0, 0], routeC: [0, 0], routeR: 120, foot: true,
+    ground: { road: 'slabs', walk: 'slabs', sett: [0.2, 0.18, 0.16], asphalt: [0.11, 0.11, 0.12], slab: [0.22, 0.21, 0.2], kerb: [0.32, 0.31, 0.29] },
+    eye: 3.2, ahead: 25, lean: 0.1, tallEye: 6,
+    defaults: {
+      desktop: { gain: 0.75, light: 2.5, decay: 2, facade: 2, ambient: 0.6, veins: 2.5, eye: 9, camTilt: -13, scan: 2, plants: 2.5, veg: 1, speed: 2.2 },
+      phone: { gain: 0.8, light: 2.5, decay: 2, facade: 1.4, ambient: 0.6, veins: 1.8, eye: 8, camTilt: -12, scan: 2, plants: 2, veg: 1, speed: 2.2 },
+    },
+    credit: 'ICGC Territorial LiDAR v3.1 (2021–2023), tile 423581',
+    source: 'Data: ICGC (Institut Cartogràfic i Geològic de Catalunya), CC BY 4.0 · Territorial LiDAR v3.1, 2021–2023',
+  },
 }

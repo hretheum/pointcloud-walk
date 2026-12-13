@@ -21,6 +21,8 @@ export const PAGES = [
     blurb: 'Długie, wysokie bloki z wielkiej płyty z lotniczego skanu GUGiK: fugi płyt, rzędy jednakowych okien, szerokie przestrzenie między blokami, parkingi i skwery. Nocą, opuszczone, zarastające; kamera jeździ losowo między blokami.' },
   { id: 'lodz', path: 'lodz', name: 'Łódź: Księży Młyn', where: 'Łódź, robotnicze familoki i przędzalnia Scheiblera (XIX w.)',
     blurb: 'Ceglane familoki Księżego Młyna i bryły fabryki Scheiblera z lotniczego skanu GUGiK 2024: ciepła cegła, łukowe okna, kostka i ceglane chodniki. Nocą, po latach bez ludzi: grzybnia, tlące się okna, mutanci, losowe przejazdy ulicami.' },
+  { id: 'corbero', path: 'corbero', name: 'Esplugues: Espai Xavier Corberó', where: 'Esplugues de Llobregat near Barcelona, a sculptor\'s complex of white concrete arches (from the 1960s)',
+    blurb: 'The memory bank. The arches, vaults, terraces, courtyards and pools of the Corberó complex from the ICGC airborne scan, at night, long abandoned: white concrete dots, warm ember windows, mycelium on the terraces. Airborne lidar sees roofs, courtyards and pools only; the walls are raised from the roof outlines and there are no interiors.', source: 'Data: ICGC (Institut Cartogràfic i Geològic de Catalunya), CC BY 4.0, Territorial LiDAR v3.1 (2021–2023); streets © OpenStreetMap (ODbL)' },
 ]
 
 const EXTRA_CSS = `
@@ -81,12 +83,12 @@ function page(d) {
 <h1>${d.name}</h1>
 <p><i>${d.where}</i></p>
 <p>${d.blurb}</p>
-<p><small>Źródło danych: GUGiK (Główny Urząd Geodezji i Kartografii), dane pomiarowe LIDAR z <a href="https://www.geoportal.gov.pl" target="_blank" rel="noopener">geoportal.gov.pl</a>. Punkty dachów, ziemi i zieleni pochodzą ze skanu; ściany są podniesione z obrysu dachów (skan lotniczy prawie ich nie widzi), a rozpad, rośliny, grzybnia, tlące się okna i mutanci to nasza warstwa, nie dokumentacja. <code>?knobs=1</code> otwiera pokrętła (klawisz K), <code>?bare=1</code> sam obraz, klawisz F pełny ekran. <a href="./">Wszystkie miejsca</a>.</small></p>
+${d.source ? `<p><small>${d.source}. The points of roofs, ground and vegetation come from the scan; walls are raised from the roof outlines, and the decay, plants, mycelium, smouldering windows and figures are our layer, not documentation. <code>?knobs=1</code> opens the knobs (K), <code>?bare=1</code> the picture only, F full screen. <a href="./">All places</a>.</small></p>` : `<p><small>Źródło danych: GUGiK (Główny Urząd Geodezji i Kartografii), dane pomiarowe LIDAR z <a href="https://www.geoportal.gov.pl" target="_blank" rel="noopener">geoportal.gov.pl</a>. Punkty dachów, ziemi i zieleni pochodzą ze skanu; ściany są podniesione z obrysu dachów (skan lotniczy prawie ich nie widzi), a rozpad, rośliny, grzybnia, tlące się okna i mutanci to nasza warstwa, nie dokumentacja. <code>?knobs=1</code> otwiera pokrętła (klawisz K), <code>?bare=1</code> sam obraz, klawisz F pełny ekran. <a href="./">Wszystkie miejsca</a>.</small></p>`}
 </section>
 </main>
-<aside id="knobs" aria-label="Pokrętła sceny"><div id="panel"></div></aside>
-<button type="button" id="textToggle" aria-expanded="false">Opis</button>
-<button type="button" id="fsToggle" aria-label="Pełny ekran">⛶ Pełny ekran</button>
+<aside id="knobs" aria-label="Scene knobs"><div id="panel"></div></aside>
+<button type="button" id="textToggle" aria-expanded="false">About</button>
+<button type="button" id="fsToggle" aria-label="Full screen">⛶ Full screen</button>
 <script>
 // fullscreen: F toggles (not while typing), Esc leaves (the browser's own), K shows or hides the knobs; on phones a
 // button; where the Fullscreen API is missing (iPhone Safari) the same button only hides the interface
@@ -94,7 +96,7 @@ function page(d) {
   var d=document,b=d.body,btn=d.getElementById('fsToggle'),el=d.documentElement
   var can=!!(el.requestFullscreen||el.webkitRequestFullscreen)
   var cur=function(){return d.fullscreenElement||d.webkitFullscreenElement}
-  var sync=function(){var on=!!cur()||b.classList.contains('fsfake');b.classList.toggle('fs',on);btn.textContent=on?'✕ Zamknij pełny ekran':'⛶ Pełny ekran'}
+  var sync=function(){var on=!!cur()||b.classList.contains('fsfake');b.classList.toggle('fs',on);btn.textContent=on?'✕ Exit full screen':'⛶ Full screen'}
   var toggle=function(){
     if(!can){b.classList.toggle('fsfake');sync();return}
     if(cur()){(d.exitFullscreen||d.webkitExitFullscreen).call(d)}else{var r=(el.requestFullscreen||el.webkitRequestFullscreen).call(el);if(r&&r.catch)r.catch(function(){b.classList.toggle('fsfake');sync()})}
@@ -104,13 +106,13 @@ function page(d) {
   d.addEventListener('keydown',function(e){
     var t=e.target,tag=t&&t.tagName;if(e.metaKey||e.ctrlKey||e.altKey||(t&&(t.isContentEditable||tag==='INPUT'&&t.type!=='range'||tag==='TEXTAREA'||tag==='SELECT')))return
     if(e.key==='f'||e.key==='F'){e.preventDefault();toggle()}
-    else if(e.key==='k'||e.key==='K'){b.classList.toggle('noknobs');var k=d.getElementById('knobsToggle');if(k){k.textContent=b.classList.contains('noknobs')?'Pokrętła':'Zamknij';k.setAttribute('aria-expanded',String(!b.classList.contains('noknobs')))}}
+    else if(e.key==='k'||e.key==='K'){b.classList.toggle('noknobs');var k=d.getElementById('knobsToggle');if(k){k.textContent=b.classList.contains('noknobs')?'Knobs':'Close';k.setAttribute('aria-expanded',String(!b.classList.contains('noknobs')))}}
     else if(e.key==='Escape'&&b.classList.contains('fsfake')){b.classList.remove('fsfake');sync()}
   })
 })();
 </script>
 <script>
-(function(){var b=document.getElementById('textToggle'),q=new URLSearchParams(location.search);if(q.get('text')==='1')document.body.classList.remove('notext');function s(){var o=!document.body.classList.contains('notext');b.textContent=o?'Zamknij opis':'Opis';b.setAttribute('aria-expanded',String(o))}b.addEventListener('click',function(){document.body.classList.toggle('notext');s()});s()})();
+(function(){var b=document.getElementById('textToggle'),q=new URLSearchParams(location.search);if(q.get('text')==='1')document.body.classList.remove('notext');function s(){var o=!document.body.classList.contains('notext');b.textContent=o?'Close':'About';b.setAttribute('aria-expanded',String(o))}b.addEventListener('click',function(){document.body.classList.toggle('notext');s()});s()})();
 </script>
 <script>
 ${js}
