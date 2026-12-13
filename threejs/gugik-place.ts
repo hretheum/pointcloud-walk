@@ -651,7 +651,8 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Str
       if (route) { const r = route.at(walkT); px = r.x; py = r.y; dx = r.dx; dy = r.dy; ri = r.i } else { [px, py] = along(s); [dx, dy] = smoothDir(s) }
       const cutNow = route ? route.cutBetween(Tprev, walkT) : false
       if (cutNow) { scanT0 = walkT; flash = p.cutStyle >= 0.5 ? 3 : 0 }
-      streamTiles(px, py, tiles.size ? 1 : 49); streamScan(px, py)
+      // capture: every ground tile round the camera is built before the frame is drawn (a frame never waits on streaming)
+      streamTiles(px, py, opts.capture || !tiles.size ? 49 : 1); streamScan(px, py)
       const eye = p.eye > 0 ? p.eye : portrait ? cfg.tallEye : cfg.eye
       const gz = groundAt(px, py)
       st.setFov(p.camFov > 0 ? p.camFov : 55, p.camFov > 0 ? Math.min(p.camFov, PR.hfov) : PR.hfov)
@@ -669,6 +670,8 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Str
       const streetSp: Spot[] = []
       for (let k = 0; k < 8; k++) { const [qx, qy] = route ? route.ahead(ri, 25 + k * 6) : along(s + 25 + k * 6), side = k % 2 ? 2.5 : -2.5, cx = qx + -dy * side, cy = qy + dx * side, nx = px - cx, ny = py - cy, nl = Math.hypot(nx, ny) || 1; streetSp.push({ c: W(cx, cy, groundAt(cx, cy)), u: [-ny / nl, 0, -nx / nl], n: [nx / nl, 0, -ny / nl], hw: 1, hh: 1, kind: 2 }) }
       M.update(Math.min(0.5, dtN), cam, p.mutants, p.eyes, () => streetSp)
+      // capture only: what an offline recorder needs to follow the frame (listener, the place's sound anchors, mutants on stage)
+      if (opts.capture) (window as unknown as { __gugikCap: unknown }).__gugikCap = { walkT, cut: cutNow, pos, fwd: [lx, 0, -ly], anchors: placeAnchors, ambient: p.ambient, mutants: M.state() }
       if (audio && soundOn) { audio.night(Math.min(0.5, dtN), pos, [lx, 0, -ly]); if (!scape || scape.a !== audio) scape = new PlaceSoundscape(audio, cfg.id as PlaceSound, placeAnchors); scape.update(Math.min(0.5, dtN), pos, [lx, 0, -ly]) }
       const ex = p.bright > 0 ? p.bright : PR.bright
       CU.uGain.value = p.gain * PR.gain * ex; CU.uFloor!.value = PR.floor; CU.uPtK!.value = PR.ptK; CU.uScanO.value = [pos[0], 0, pos[2]]; CU.uScanR.value = p.scan > 0 ? (walkT - scanT0 < 4 ? (walkT - scanT0) * 22 : ((phase * 6) % 1) * 90) : (walkT - scanT0 < 3 && p.cutStyle >= 0.5 ? (walkT - scanT0) * 22 : 1e4)
