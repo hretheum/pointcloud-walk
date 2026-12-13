@@ -4,7 +4,7 @@ import { chromium } from 'playwright'
 const [base, exe] = process.argv.slice(2)
 const b = await chromium.launch({ executablePath: exe, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] })
 let fail = 0
-for (const id of ['slask', 'nowa-huta', 'brodno', 'lodz']) {
+for (const id of ['slask', 'nowa-huta', 'brodno', 'lodz', 'corbero']) {
   for (const amb of [null, 0]) {
     const pg = await (await b.newContext({ viewport: { width: 960, height: 540 } })).newPage(), errs = []
     pg.on('pageerror', (e) => errs.push(String(e)))

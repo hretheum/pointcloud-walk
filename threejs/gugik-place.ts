@@ -149,6 +149,8 @@ export const groups: Record<string, string> = {
 }
 
 const soundState = { on: false }
+/** progressive loading: the walk clock survives the swap from the first chunk to the full cloud */
+export const resume = { walkT: -1 }
 const MOON = [-0.45, 0.75, 0.48]
 
 /** the scene for one place (data already loaded); returns a Mount for startForm */
@@ -571,7 +573,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
         start = best >= 0 ? best : 0
       }
     }
-    const T0w = route ? route.t[start] : 0
+    const T0w = resume.walkT >= 0 && !opts.capture ? resume.walkT : route ? route.t[start] : 0
     let walkT = T0w, scanT0 = -1e9, flash = 0
     ;(window as unknown as { __gugikStats: { start?: number } }).__gugikStats.start = start
     // debugging: ?top=1 looks straight down at the whole crop, ?top=2 from a high corner
@@ -593,6 +595,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
       // the walk: on the street graph by time (capture: time = the loop phase, so a clip repeats), else the drawn loop
       const Tprev = walkT
       walkT = opts.capture ? T0w + phase * loopS : walkT + Math.min(0.25, dtN)
+      if (!opts.capture) resume.walkT = walkT
       const s = phase * Ltot
       let px: number, py: number, dx: number, dy: number, ri = 0
       if (route) { const r = route.at(walkT); px = r.x; py = r.y; dx = r.dx; dy = r.dy; ri = r.i } else { [px, py] = along(s); [dx, dy] = smoothDir(s) }
