@@ -93,9 +93,9 @@ export const PLACES: Record<string, PlaceCfg> = {
   'tokyo-cathedral': {
     id: 'tokyo-cathedral', name: 'St. Mary’s Cathedral, Tokyo', label: 'Kenzō Tange’s St. Mary’s Cathedral in Tokyo as a point cloud from the Tokyo Metropolitan Government airborne scan',
     // stainless steel cladding, bright and cold, with warm ember windows below; tall narrow slits of light
-    wall: [0.5, 0.52, 0.55], roofC: [0.3, 0.31, 0.33], groundC: [0.14, 0.14, 0.14], vegC: [0.04, 0.09, 0.04], rgbMix: 0.3,
+    wall: [0.5, 0.52, 0.55], roofC: [0.5, 0.52, 0.56], noWalls: { c: [70, 3], r: 45 }, groundC: [0.14, 0.14, 0.14], vegC: [0.04, 0.09, 0.04], rgbMix: 0.3,
     storey: 3.6, pitch: 3.2, winW: 0.8, winH: 2.8, sill: 0.6, plinth: 0.6, arch: 0,
-    path: [[-40, -40], [40, -40], [40, 40], [-40, 40]], square: [0, 0], routeC: [0, 0], routeR: 100, foot: true,
+    path: [[-40, -40], [40, -40], [40, 40], [-40, 40]], square: [70, 3], routeC: [45, 0], routeR: 95, foot: true,
     ground: { road: 'asphalt', walk: 'slabs', sett: [0.18, 0.17, 0.16], asphalt: [0.11, 0.11, 0.12], slab: [0.2, 0.2, 0.19], kerb: [0.3, 0.3, 0.29] },
     eye: 3.2, ahead: 30, lean: 0.1, tallEye: 6,
     defaults: {

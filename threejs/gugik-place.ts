@@ -65,6 +65,9 @@ export interface PlaceCfg {
   square?: [number, number]; ground?: GroundStyle
   /** the walk stays within routeR metres of routeC (the estate itself, not the roads round it) */
   routeC?: [number, number]; routeR?: number
+  /** no walls raised from the roof outline within r metres of c: shells that are the roof down to the ground
+   *  (hyperbolic paraboloids) keep only their scanned surface */
+  noWalls?: { c: [number, number]; r: number }
   /** walk footpaths too (courtyards, terraces); the data credit line (default: GUGiK) */
   foot?: boolean; source?: string
   /** knob defaults of this place per device class (Eryk's tuning on desktop; phones adapted for readability) */
@@ -306,6 +309,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Str
       const x = ox + (i + 0.5) * cell + nx * cell * 0.5, y = oy + (j + 0.5) * cell + ny * cell * 0.5
       const h1 = D.roof[j * G + i], h0 = groundAt(x + nx * 1.5, y + ny * 1.5)
       if (h1 - h0 < 2.2) continue
+      if (cfg.noWalls && Math.hypot(x - cfg.noWalls.c[0], y - cfg.noWalls.c[1]) < cfg.noWalls.r) continue
       walls.push({ x, y, nx, ny, h0, h1 })
     }
     // straighten the staircase of the 0.5 m grid: each wall sample moves along its normal onto the mean wall line of its
@@ -672,6 +676,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId0: Profile, S: Str
         start = best >= 0 ? best : 0
       }
     }
+    ;(window as unknown as { __gugikRoute: unknown }).__gugikRoute = route
     const T0w = resume.walkT >= 0 && !opts.capture ? resume.walkT : route ? route.t[start] : 0
     let walkT = T0w, scanT0 = -1e9, flash = 0
     ;(window as unknown as { __gugikStats: { start?: number } }).__gugikStats.start = start
