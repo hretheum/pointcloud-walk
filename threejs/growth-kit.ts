@@ -153,6 +153,15 @@ export class Sketch {
     for (const p of pts) { c[0] += p[0] / pts.length; c[1] += p[1] / pts.length; c[2] += p[2] / pts.length }
     for (let i = 0; i < pts.length; i++) this.tri(c, pts[i], pts[(i + 1) % pts.length], g, col, pivot ?? c)
   }
+  /** drops a fraction of the segments and dots with its own generator (lower quality tiers subsample a finished sketch) */
+  thin(keep: number, r: () => number) {
+    if (keep >= 1) return
+    const segs = this.E.length, keepS = Array.from({ length: segs }, () => r() < keep)
+    const pick = (arr: number[], m: number, mask: boolean[]) => { const out: number[] = []; mask.forEach((ok, i) => { if (ok) for (let j = 0; j < m; j++) out.push(arr[i * m + j]) }); return out }
+    this.A = pick(this.A, 3, keepS); this.B = pick(this.B, 3, keepS); this.G = pick(this.G, 2, keepS); this.W = pick(this.W, 2, keepS); this.C = pick(this.C, 3, keepS); this.E = pick(this.E, 1, keepS)
+    const keepD = Array.from({ length: this.dG.length }, () => r() < keep)
+    this.dP = pick(this.dP, 3, keepD); this.dG = pick(this.dG, 1, keepD); this.dC = pick(this.dC, 3, keepD); this.dS = pick(this.dS, 1, keepD); this.dR = pick(this.dR, 1, keepD)
+  }
   /** maps growth times to 0..1 by dividing by the largest (or by `top`); returns the divisor */
   normalize(top?: number) {
     const t = top ?? Math.max(1e-6, ...this.G.filter((x) => x > 0), ...this.dG.filter((x) => x > 0), ...this.fG.filter((x) => x > 0))

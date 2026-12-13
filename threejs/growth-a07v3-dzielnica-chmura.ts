@@ -114,23 +114,19 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
   return mountKit(canvas, getProps, { ...opts, background: 0x010204, t0: () => (startState.phase0 ?? 0) * (getProps().loop || 60) }, (st) => {
     const T0 = performance.now()
     const PR = PROF[profile.id]
-    // tier cuts apply to the defaults only: a knob the viewer set in the address is left as it is
+    // every tier builds exactly the full layout from the one random stream of the approved version (same buildings,
+    // cars, heights); lower tiers then subsample with a generator of their own. Tier cuts skip knobs set in the address.
     const set = new URLSearchParams(location.search)
-    const P = { ...getProps() }
-    if (!set.has('plants')) P.plants *= PR.plantsK
-    if (!set.has('veins')) P.veins *= PR.veinsK
-    if (!set.has('embers')) P.embers = Math.round(P.embers * PR.embersK)
-    const detailK = set.has('detail') ? 1 : PR.k
-    // the layout draws from its own stream, re-seeded at fixed points (every block, every section), and the point clouds
-    // and the flora from theirs: a tier that samples fewer points or plants never moves a building, a car or the wheel
-    let rand = makeRand(P.seed)
-    const reseed = (n: number) => { rand = makeRand(P.seed * 7919 + n) }
+    const P = getProps(), rand = makeRand(P.seed)
+    const tierFrac = set.has('detail') ? 1 : PR.k
+    const subR = makeRand(P.seed * 31 + 9001)
     const small = isPhone(profile.id)
     st.setBudget(PR.maxPr, PR.mpx)
-    const cl = new Cloud(makeRand(P.seed + 101), P.detail * detailK)
+    const cl = new Cloud(rand, P.detail)
+    cl.sub = subR
     // phones: keep the detail where it matters (the ring street and the near blocks, high up on them, the park edge),
     // thin out the far ring and the open ground (importance sampling instead of uniform decimation)
-    if (PR.imp && !set.has('detail')) cl.keep = (p) => { const r = Math.hypot(p[0], p[2]); if (r > 75) return PR.far; if (p[1] < 0.3 && (r < ROAD_IN - 4 || r > ROAD_OUT + 6)) return 0.5; return 1 }
+    if (PR.imp && !set.has('detail')) cl.keep = (p) => { const r = Math.hypot(p[0], p[2]); return tierFrac * (r > 75 ? PR.far : p[1] < 0.3 && (r < ROAD_IN - 4 || r > ROAD_OUT + 6) ? 0.5 : 1) }
     const cam = st.persp(60, 44)
     const U = st.U
     // phones: a faint moonlit glow along the skyline, so the silhouettes of the blocks separate from the sky
@@ -154,8 +150,9 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     const PL: RGB = [0.55, 0.82, 0.45]
     const tuft = (p: V3, h: number, g = -1) => { for (let k = 0; k < 5 + Math.floor(rand() * 5); k++) { const a = rand() * TAU, l = h * (0.5 + rand() * 0.7), b: V3 = [p[0] + Math.cos(a) * l * 0.35, p[1] + l, p[2] + Math.sin(a) * l * 0.35]; plants.line([p, [p[0] + (b[0] - p[0]) * 0.5, p[1] + l * 0.6, p[2] + (b[2] - p[2]) * 0.5], b], g, g < 0 ? g : g + 0.02, 0.7, 0.2, PL, 0.6) } }
     const DB = P.decay
-    const flora = new Flora(plants, makeRand(P.seed + 202))
-    const pcl = new Cloud(makeRand(P.seed + 303), P.detail * Math.max(detailK, 0.6)) // dense props, dimmed with distance (cars, shelters, kiosks, signs, letters, kerbs, the pavilion)
+    const flora = new Flora(plants, rand)
+    const pcl = new Cloud(rand, P.detail)
+    pcl.sub = subR; if (tierFrac < 1) pcl.keep = () => Math.max(tierFrac, 0.6) // dense props, dimmed with distance (cars, shelters, kiosks, signs, letters, kerbs, the pavilion)
     const balcSpots: Spot[] = []
     const faces: Face[] = [], wins: Win[] = [], blocks: { C: V3; X: V3; Z: V3; W: number; D: number; near: boolean }[] = []
     // rooftop letters: our own words rasterized into a dot grid
@@ -189,7 +186,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       ]
       for (const f of fl) {
         faces.push(f)
-        const dens = (!near ? 3 : f.front ? 34 : f === fl[1] ? 2 : 16) * (near ? PR.facade : 1)
+        const dens = !near ? 3 : f.front ? 34 : f === fl[1] ? 2 : 16
         const cols = Math.max(1, Math.round(f.w / 3.2)), cw = f.w / cols
         const stair = f.front && near && cols >= 4 ? Math.floor(cols / 2) : -1
         // decay, irregular per building (Db) and per face (fs): holes, cracks, crumbling edges, peeling render, water
@@ -204,6 +201,8 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
         const ww = Math.min(1.5, cw * 0.55)
         const soot = (u: number, v: number) => { const c = Math.floor(u / cw), k = Math.floor(v / 2.8), dv = v - (k * 2.8 + 2.12); if (dv < -0.2 || !burnt(c, k)) return false; return Math.abs(u - (c + 0.5) * cw) < ww * 0.5 * (1 + dv * 0.7) * (0.7 + 0.6 * vnoise(u * 3, v * 3, fs)) }
         const sootBelow = (u: number, v: number) => { const k = Math.floor(v / 2.8) - 1; return k >= 0 && burnt(Math.floor(u / cw), k) && v - (k * 2.8 + 2.12) < 2.2 && Math.abs(u - (Math.floor(u / cw) + 0.5) * cw) < ww * 0.5 * (1 + (v - (k * 2.8 + 2.12)) * 0.7) }
+        // phones thicken the near facades with jittered copies (their own generator: the layout stays the same)
+        cl.dup = near ? PR.facade : 1
         cl.quad(f.o, sc(f.u, f.w), [0, H, 0], dens, (s, t) => {
           const u = s * f.w, v = t * H, x = f.o[0] + f.u[0] * u, z = f.o[2] + f.u[2] * u
           let c = concrete(f.n, x, v, z)
@@ -233,10 +232,11 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
           // crumbling corners and the roof edge: bites out of the edges
           const e = Math.min(u, f.w - u, H - v)
           if (e < 1.4 && vnoise(u * 1.8 + fs, v * 1.8, 12) > 0.86 - 0.3 * Db * (1 - e / 1.4)) return false
-          if (soot(u, v) && cl.rand() < 0.5) return false
-          if (vnoise(u * 0.55 + fs, v * 0.55, 6) > 0.72 - 0.12 * Db && cl.rand() < 0.3) return false
+          if (soot(u, v) && rand() < 0.5) return false
+          if (vnoise(u * 0.55 + fs, v * 0.55, 6) > 0.72 - 0.12 * Db && rand() < 0.3) return false
           return true
         }, 0.03, f.n)
+        cl.dup = 1
         // roof edge and parapet
         // the parapet; on some blocks the roof sags in the middle
         const sag = sagB * (0.6 + 0.4 * rand())
@@ -380,12 +380,10 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     // the estate
     let wi = 0
     for (let i = 0; i < 12; i++) {
-      reseed(1000 + i)
       const a = (i / 12) * TAU + (rand() - 0.5) * 0.08, tower = i % 2 === 1
       block(Math.cos(a) * (tower ? 53 : 56), Math.sin(a) * (tower ? 53 : 56), a, tower ? 14 : 22, tower ? 14 : 11, tower ? 13 + Math.floor(rand() * 4) : 5 + Math.floor(rand() * 5), true, i % 3 === 0 ? WORDS[wi++ % WORDS.length] : undefined)
     }
-    for (let i = 0; i < 16; i++) { reseed(2000 + i); const a = ((i + 0.5) / 16) * TAU, Rb = 98 + rand() * 18; block(Math.cos(a) * Rb, Math.sin(a) * Rb, a, 26 + rand() * 14, 12, 8 + Math.floor(rand() * 8), false) }
-    reseed(3000)
+    for (let i = 0; i < 16; i++) { const a = ((i + 0.5) / 16) * TAU, Rb = 98 + rand() * 18; block(Math.cos(a) * Rb, Math.sin(a) * Rb, a, 26 + rand() * 14, 12, 8 + Math.floor(rand() * 8), false) }
     // ---- ground: scan rings around stations along the ring street, scan shadows behind the near blocks
     const stations: V3[] = Array.from({ length: 36 }, (_, i) => [Math.cos((i / 36) * TAU) * RING, 1.5, Math.sin((i / 36) * TAU) * RING])
     const nearB = blocks.filter((b) => b.near)
@@ -470,7 +468,6 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       cords(plants, tn, { col: () => [0.5, 0.78, 0.42], emit: () => 0.4, radius: 4, maxK: 4 })
       for (let i = s0 * 2; i < plants.G.length; i++) plants.G[i] = g
     }
-    reseed(3001)
     // ---- urban succession (lines in the plant layer): pioneers in the cracks and joints, ruderal patches, woody
     // colonisers along the kerbs, in damp and sandy spots, climbers, mature trees and thickets at the district's edge
     const pk = P.plants * (small ? 0.55 : 1), owlSpots: V3[] = [], grassSpots: V3[] = []
@@ -492,7 +489,6 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     for (let i = 0; i < 45 * pk; i++) { const a = rand() * TAU, R = 63 + rand() * 30, x = Math.cos(a) * R, z = Math.sin(a) * R; if (inFoot(x, z)) continue; const r = rand(), h = 3 + rand() * 6; if (r < 0.45) flora.birch([x, 0, z], h); else if (r < 0.65) flora.aspen([x, 0, z], h); else if (r < 0.8) flora.maple([x, 0, z], h * 0.8); else if (r < 0.9) flora.locust([x, 0, z], h * 0.7); else flora.elder([x, 0, z], 2.5); if (rand() < 0.3) owlSpots.push([x, h * 0.8, z]) }
     // Virginia creeper climbing some facades
     for (const f of faces.filter((f) => f.near && rand() < 0.22)) flora.creeper(at(f, f.w * (0.2 + rand() * 0.6), 0, 0), f.u, f.n, 4 + rand() * 9, 5)
-    reseed(3002)
     // ---- street furniture as points
     const lampPos: V3[] = []
     for (let i = 0; i < 18; i++) {
@@ -558,7 +554,6 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       pcl.quad(add(add(C, T, -1.8), [N[0] * -1.6, 1.35, N[2] * -1.6], 1), sc(T, 3.6), sc(N, 3.2), 150, () => METAL)
       pcl.box(add(C, Y, 1.7), T, N, 2.4, 0.5, 0.2, 400, [0.22, 0.18, 0.14])
     }
-    reseed(3003)
     // abandoned cars: old saloons and a van, rusting where they stopped (one with a tree through the roof)
     const carSpots: [number, number, number, Parameters<typeof car>[3]][] = [
       [0.25, RING - 1.8, 0.25, { doorOpen: true, flat: [0, 2] }],
@@ -575,13 +570,12 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       if (tp) sapling(tp[0], tp[2], 5 + rand() * 2)
       carCams.push({ pos: [C[0] + c * 4.5 + -s2 * 3.5, 2.0, C[2] + s2 * 4.5 + c * 3.5], at: [C[0], 0.8, C[2]] })
     }
-    reseed(3004)
     // ---- the Ferris wheel (own design) as points: trussed double rim, spokes, hub, A-frame legs, gondolas
     const WC: V3 = [-4, 16, 3], WR = 13, wa = 0.7, WX: V3 = [Math.cos(wa), 0, Math.sin(wa)], WZ: V3 = [-Math.sin(wa), 0, Math.cos(wa)]
     const wp = (r: number, t: number, z: number): V3 => add(add([WC[0], WC[1] + Math.sin(t) * r, WC[2]], WX, Math.cos(t) * r), WZ, z)
     const WM: RGB = [0.12, 0.12, 0.13], wheelAttr: V3[] = []
     // the wheel is its own cloud: legs stay (tag 0), the rim turns (tag 1), the cabins swing on their pivots (tag 2)
-    const wcl = new Cloud(makeRand(P.seed + 404), cl.k); wcl.T = []
+    const wcl = new Cloud(rand, cl.k); wcl.T = []
     const wtag = (kind: number, piv: V3 = [0, 0, 0], ph = 0) => { wcl.tag = [kind, piv[0], piv[1], piv[2], ph] }
     const wrod = (a: V3, b: V3, d = 40, r = 0.08, attr = false) => { wcl.rod(a, b, d, WM, r); if (attr) for (let k = 0; k < 6; k++) { const t = rand(); wheelAttr.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]) } }
     wtag(1)
@@ -602,7 +596,6 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
         wcl.pt(add(add([c[0], c[1] + yy * 1.0, c[2]], WX, x * 1.0), WZ, z * 0.85), yy > 0.45 ? [0.14, 0.1, 0.08] : [0.1, 0.1, 0.11])
       }
     }
-    reseed(3005)
     // ---- the bumper-car pavilion: a floor plate, posts, a flat roof with a ceiling grid, cars on poles, a fence
     {
       const C: V3 = [14, 0, -10], a = 0.4, T: V3 = [Math.cos(a), 0, Math.sin(a)], N: V3 = [-Math.sin(a), 0, Math.cos(a)]
@@ -617,7 +610,6 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       }
       for (let u = -8; u < 8; u += 0.6) for (const v of [-5.3, 5.3]) pcl.rod(add(add(C, T, u), N, v), add(add(add(C, T, u), N, v), Y, 1.0), 30, METAL, 0.02)
     }
-    reseed(3006)
     // ---- mycelium (fine glowing lines): the ground from the park, then facades and the wheel where it arrives
     const net = new Sketch()
     const myc = (y: number): RGB => { const t = Math.min(1, Math.max(0, y / 30)); return [0.92 - 0.3 * t, 0.8 + 0.1 * t, 0.55 + 0.3 * t] }
@@ -654,12 +646,13 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       cords(net, s, { col: (n) => myc(n.p[1]), emit: () => 0.8, radius: 4, maxK: 2, w: 0.8 })
       for (const n of s) if (rand() < 0.07 * P.veins) { const a = rand() * TAU; hy.grow(n.p, [Math.cos(a), (rand() - 0.5) * (s === gnM ? 0 : 1.5), Math.sin(a)], n.d, 0.4 + rand() * 1.0, 0.5, myc(n.p[1]), s === gnM ? flatG : (p) => p, 2, 0.45, 0.004) }
     }
-    reseed(3007)
     // ---- a few windows smoulder (an uneven glow low in the window), one lamp too
     const ember = new Sketch()
     const frontW = wins.filter((w) => w.face.front)
     const lit: Win[] = []
     for (let i = 0; i < P.embers * 20 && lit.length < P.embers; i++) { const w = frontW[Math.floor(rand() * frontW.length)]; if (!lit.includes(w)) lit.push(w) }
+    // lower tiers light fewer of the same windows
+    if (!set.has('embers')) lit.length = Math.round(lit.length * PR.embersK)
     const lights: V3[] = []
     for (const w of lit) {
       const q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => w.at(w.uc + (a * w.w) / 2, w.vc + (b * w.h) / 2, -0.19))
@@ -725,6 +718,9 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     }
     if (audio) audio.setAnchors(anchors)
     const carCam = Number(new URLSearchParams(location.search).get('carcam') ?? -1), signCam = Number(new URLSearchParams(location.search).get('signcam') ?? -1), mutCam = Number(new URLSearchParams(location.search).get('mutcam') ?? -1)
+    // lower tiers draw fewer of the same strands
+    if (!set.has('plants')) plants.thin(PR.plantsK, subR)
+    if (!set.has('veins')) net.thin(PR.veinsK, subR)
     const lampH = halo(lampEmber, [1, 0.5, 0.2], 60, U, true)
     objs.push(
       ...cloudObjects(cl, U, CU, small ? 0 : 2), ...cloudObjects(wcl, U, CU, 0, WU), ...cloudObjects(pcl, U, CU, small ? 0 : 3, undefined, true),

@@ -13,7 +13,16 @@ export class Cloud {
   constructor(public rand: () => number, public k = 1) {}
   /** optional importance: the probability to keep a point at p (phones keep detail where it matters) */
   keep: ((p: V3) => number) | null = null
-  pt(p: V3, c: RGB) { if (this.keep && this.rand() > this.keep(p)) return; this.P.push(p[0], p[1], p[2]); this.C.push(c[0], c[1], c[2]); if (this.T) this.T.push(...this.tag) }
+  /** a separate generator for keep and dup, so thinning or thickening never changes the main random stream (the layout) */
+  sub: (() => number) | null = null
+  /** > 1: extra jittered copies (phones thicken the facades without re-randomising the layout) */
+  dup = 1
+  pt(p: V3, c: RGB) {
+    const r = this.sub ?? this.rand
+    if (this.keep && r() > this.keep(p)) return
+    this.P.push(p[0], p[1], p[2]); this.C.push(c[0], c[1], c[2]); if (this.T) this.T.push(...this.tag)
+    if (this.dup > 1 && r() < this.dup - 1) { this.P.push(p[0] + (r() - 0.5) * 0.08, p[1] + (r() - 0.5) * 0.08, p[2] + (r() - 0.5) * 0.08); this.C.push(c[0], c[1], c[2]); if (this.T) this.T.push(...this.tag) }
+  }
   /** points on a parallelogram o + u*s + v*t (s, t in 0..1), density per m², keep(s, t) filters, col(s, t) colours */
   quad(o: V3, u: V3, v: V3, dens: number, col: (s: number, t: number) => RGB, keep?: (s: number, t: number) => boolean, jit = 0, n?: V3) {
     const lu = Math.hypot(...u), lv = Math.hypot(...v), N = Math.round(lu * lv * dens * this.k * (0.85 + this.rand() * 0.3))
