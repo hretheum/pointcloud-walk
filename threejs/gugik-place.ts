@@ -512,7 +512,40 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
     ;(window as unknown as { __gugikStats: unknown }).__gugikStats = { osmShift: S ? (S as unknown as { shift?: number[] }).shift : null, route: routeSeed, routeKm: route ? Math.round(route.x.length / 100) / 10 : 0, routeMin: route ? Math.round(route.T / 60) : 0, pathM: Math.round(Ltot), profile: profId, scanned: sP.length / 3, facade: fP.length / 3, veg: vP.length / 3, walls: walls.length, windows: wins.length, trees: trees.length, strands: net.E.length + plants.E.length, buildMs: Math.round(performance.now() - T0), R0 }
 
     const prof = { slow: 0, t: 0 }
-    let walkT = 0, scanT0 = -1e9, flash = 0
+    // random start over the whole walk (every load), or ?start=<metres along the route>; rejected: within 40 m of the
+    // data edge, not on a straight stretch of 30 m, a dead end (cut) within 25 m ahead, a wall within 15 m in the gaze;
+    // among the good ones prefer a smouldering window and dark windows (mutant spots) in view for the first frame
+    let start = 0
+    if (route) {
+      const qs = new URLSearchParams(location.search).get('start')
+      const eyeH = P.eye > 0 ? P.eye : cfg.eye
+      const ok = (i: number) => {
+        const x = route.x[i], y = route.y[i]
+        if (Math.abs(x) > half - 40 || Math.abs(y) > half - 40 || i + 45 >= route.n) return false
+        for (let k = i + 1; k <= i + 30; k++) if (route.cut[k]) return false
+        const hx = route.x[i + 30] - x, hy = route.y[i + 30] - y, L = Math.hypot(hx, hy)
+        if (L < 27) return false // bends: not a straight stretch of 30 m
+        const ux = hx / L, uy = hy / L, g0 = groundAt(x, y)
+        for (let m = 2; m <= 15; m++) { const a = x + ux * m, b = y + uy * m, k = gIdx(a, b); if (D.roof[k] > 0 && D.roof[k] > g0 + eyeH * 0.8) return false }
+        return true
+      }
+      const score = (i: number) => {
+        const x = route.x[i], y = route.y[i], L = Math.hypot(route.x[i + 30] - x, route.y[i + 30] - y) || 1, ux = (route.x[i + 30] - x) / L, uy = (route.y[i + 30] - y) / L
+        let sc = Math.random() * 0.5
+        for (const q of lights) { const dx = q[0] - x, dy = -q[2] - y, d = Math.hypot(dx, dy); if (d > 8 && d < 50 && (dx * ux + dy * uy) / d > 0.75) sc += 2 }
+        for (const w of winSpots) { const dx = w.c[0] - x, dy = -w.c[2] - y, d = Math.hypot(dx, dy); if (d > 8 && d < 30 && (dx * ux + dy * uy) / d > 0.6) sc += 0.05 }
+        return sc
+      }
+      if (qs !== null && Number.isFinite(Number(qs))) start = Math.max(0, Math.min(route.n - 1, Math.round(Number(qs))))
+      else {
+        let best = -1, bs = -1
+        for (let k = 0; k < 600; k++) { const i = Math.floor(Math.random() * Math.max(1, route.n - 50)); if (!ok(i)) continue; const sc = score(i); if (sc > bs) { bs = sc; best = i } }
+        start = best >= 0 ? best : 0
+      }
+    }
+    const T0w = route ? route.t[start] : 0
+    let walkT = T0w, scanT0 = -1e9, flash = 0
+    ;(window as unknown as { __gugikStats: { start?: number } }).__gugikStats.start = start
     // debugging: ?top=1 looks straight down at the whole crop, ?top=2 from a high corner
     const tv = new URLSearchParams(location.search).get('top'), topView: V3 | null = tv === '1' ? [0, 330, 0.01] : tv === '2' ? [-160, 140, 160] : null
     const smoothDir = (s: number): [number, number] => { let dx = 0, dy = 0; for (const o of [-6, -3, 0, 3, 6, 9, 12]) { const a = along(s + o), b = along(s + o + 2); dx += b[0] - a[0]; dy += b[1] - a[1] } const l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l] }
@@ -531,7 +564,7 @@ export function mountGugik(cfg: PlaceCfg, D: PlaceData, profId: Profile, S: Stre
       const { w, h } = st.size(), portrait = h > w * 1.15
       // the walk: on the street graph by time (capture: time = the loop phase, so a clip repeats), else the drawn loop
       const Tprev = walkT
-      walkT = opts.capture ? phase * loopS : walkT + Math.min(0.25, dtN)
+      walkT = opts.capture ? T0w + phase * loopS : walkT + Math.min(0.25, dtN)
       const s = phase * Ltot
       let px: number, py: number, dx: number, dy: number, ri = 0
       if (route) { const r = route.at(walkT); px = r.x; py = r.y; dx = r.dx; dy = r.dy; ri = r.i } else { [px, py] = along(s); [dx, dy] = smoothDir(s) }

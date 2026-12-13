@@ -54,8 +54,9 @@ export const PLACES: Record<string, PlaceCfg> = {
     ground: { road: 'setts', walk: 'bricks', sett: [0.2, 0.17, 0.15], asphalt: [0.11, 0.11, 0.12], slab: [0.17, 0.16, 0.15], kerb: [0.3, 0.28, 0.25] },
     eye: 3.2, ahead: 30, lean: 0.12, tallEye: 6,
     defaults: {
-      desktop: { gain: 0.65, light: 2.5, decay: 2, facade: 2, ambient: 0.6, veins: 2.5, eye: 14, camTilt: -13, scan: 2, plants: 2.5, veg: 1 },
-      phone: { gain: 0.7, light: 2.5, decay: 2, facade: 1.4, ambient: 0.6, veins: 1.8, eye: 10, camTilt: -12, scan: 2, plants: 2, veg: 1 },
+      // desktop: Eryk's /lodz tuning (13.12; his route seed stays random per load)
+      desktop: { gain: 1.1, light: 2.5, decay: 2, facade: 2, ambient: 0.9, veins: 2.5, eye: 14, camTilt: -13, scan: 2, plants: 2.5, veg: 1, turnRate: 0.7, grain: 2, seed: 54, mutants: 0.2 },
+      phone: { gain: 1.0, light: 2.5, decay: 2, facade: 1.4, ambient: 0.9, veins: 1.8, eye: 10, camTilt: -12, scan: 2, plants: 2, veg: 1, turnRate: 0.7, grain: 1.2, seed: 54, mutants: 0.2 },
     },
     credit: 'GUGiK, dane pomiarowe LIDAR 2024 (arkusze 6.163.33.20.1, 6.163.33.19.2)',
   },
