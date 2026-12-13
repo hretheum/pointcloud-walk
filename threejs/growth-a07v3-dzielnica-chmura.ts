@@ -47,7 +47,7 @@ function detectProfile(): Profile {
   const cores = navigator.hardwareConcurrency || 4, mem = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 4, dpr = devicePixelRatio || 1
   return cores >= 6 && mem >= 4 && dpr >= 2.5 ? 'phone-high' : 'phone-low'
 }
-const profile = { id: typeof location !== 'undefined' ? detectProfile() : ('desktop' as Profile), slow: 0, fast: 0, frames: 0, t: 0 }
+const profile = { id: typeof location !== 'undefined' ? detectProfile() : ('desktop' as Profile), slow: 0, fast: 0, frames: 0, t: 0, apply: null as ((id: Profile) => void) | null }
 const isPhone = (id: Profile) => id.startsWith('phone')
 type Prof = { bright: number; floor: number; facade: number; sky: boolean; k: number; far: number; imp: boolean; ptK: number; thick: number; gain: number; smoulder: number; maxPr?: number; mpx?: number; hfov: number; near: boolean; eyeK: number; maxWin: number; plantsK: number; veinsK: number; embersK: number }
 /** what each tier changes (desktop is Eryk's tuning, untouched) */
@@ -59,12 +59,16 @@ const PROF: Record<Profile, Prof> = {
   'phone-high': { ...D, bright: 1.9, floor: 0.55, facade: 1.7, sky: true, k: 0.5, far: 0.35, imp: true, ptK: 1.8, thick: 1.4, gain: 1.15, smoulder: 1.25, maxPr: 2, mpx: 1.9e6, hfov: 36, near: true, eyeK: 1.35, maxWin: 32 },
   'phone-low': { ...D, bright: 1.9, floor: 0.55, facade: 1.8, sky: true, k: 0.3, far: 0.3, imp: true, ptK: 1.9, thick: 1.4, gain: 1.2, smoulder: 1.25, maxPr: 1.5, mpx: 1.1e6, hfov: 36, near: true, eyeK: 1.35, maxWin: 30 },
 }
+// tests and tools can step the tier by hand: window.__districtTier(-1 | 1)
+if (typeof window !== 'undefined') (window as unknown as { __districtTier: unknown }).__districtTier = (d: -1 | 1) => stepProfile(d)
+/** a tier step happens in place (no reload): the mounted scene thins its points and strands and lowers its buffer */
 function stepProfile(dir: -1 | 1) {
   const fam = FAMILIES.find((f) => f.includes(profile.id)) as Profile[], i = fam.indexOf(profile.id) + dir
   if (i < 0 || i >= fam.length) return
   if (dir > 0) { try { if (sessionStorage.getItem('prypec-stepped-up')) return; sessionStorage.setItem('prypec-stepped-up', '1') } catch { return } }
-  try { localStorage.setItem('prypec-profile', fam[i]) } catch { return }
-  location.reload()
+  try { localStorage.setItem('prypec-profile', fam[i]) } catch { /* private mode: the step still applies */ }
+  profile.id = fam[i]; profile.slow = 0; profile.fast = 0
+  profile.apply?.(fam[i])
 }
 
 export const knobs: Knob[] = [
@@ -118,7 +122,9 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
   }
   return mountKit(canvas, getProps, { ...opts, background: 0x010204, budgetMs: (ms) => (ms < 400 ? 8 : 40), t0: () => (startState.phase0 ?? 0) * (getProps().loop || 60) }, function* (st) {
     const T0 = performance.now()
-    const PR = PROF[profile.id]
+    // the tier the scene was built for; a later in-place step changes PR (runtime values) and thins relative to this
+    const PRload = PROF[profile.id]
+    let PR = PRload
     // every tier builds exactly the full layout from the one random stream of the approved version (same buildings,
     // cars, heights); lower tiers then subsample with a generator of their own. Tier cuts skip knobs set in the address.
     const set = new URLSearchParams(location.search)
@@ -153,7 +159,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       const dir: V3 = [(dx / hz) * Math.cos(pitch), Math.sin(pitch), (dz / hz) * Math.cos(pitch)]
       return { a, pos, tan, H, dx, dz, hz, pitch, dir }
     }
-    const CU: CloudU = { uFloor: { value: 0 }, uDenseD: { value: PR.near ? 24 : 14 }, uPtK: { value: 1 }, uGain: { value: 1 }, uScanO: { value: [0, 0, 0] }, uScanR: { value: 0 }, uVel: { value: [0, 0, 0] }, uFogK: { value: 0.016 }, uPx: U.uPx }
+    const CU: CloudU = { uFloor: { value: 0 }, uKeep: { value: 1 }, uFarK: { value: 1 }, uOpenK: { value: 1 }, uDenseD: { value: PR.near ? 24 : 14 }, uPtK: { value: 1 }, uGain: { value: 1 }, uScanO: { value: [0, 0, 0] }, uScanR: { value: 0 }, uVel: { value: [0, 0, 0] }, uFogK: { value: 0.016 }, uPx: U.uPx }
     // the wind: a slow irregular sway of the rim (periodic in the loop), the cabins swinging behind it
     const theta = (ph: number, w: number) => 0.06 * w * (0.55 * Math.sin(TAU * ph * 2 + 0.3) + 0.3 * Math.sin(TAU * ph * 5 + 1.1) + 0.15 * Math.sin(TAU * ph * 9 + 2.0))
     const gust = (ph: number) => 0.5 + 0.5 * (0.6 * Math.sin(TAU * ph * 3 + 0.7) + 0.4 * Math.sin(TAU * ph * 7 + 2.1))
@@ -186,6 +192,20 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       const ex = p.bright > 0 ? p.bright : PR.bright
       CU.uGain.value = p.gain * PR.gain * ex; CU.uFloor!.value = PR.floor; CU.uPtK!.value = PR.ptK; CU.uScanO.value = [pos[0], 0, pos[2]]; CU.uScanR.value = ((phase * 4) % 1) * 70 * (p.scan > 0 ? 1 : 0) + (p.scan > 0 ? 0 : 1e4)
       CU.uVel.value = [tan[0] * p.streak * 0.6, 0, tan[2] * p.streak * 0.6]
+    }
+    // in-place tier steps: the buffer budget, then the point keep (fixed per-point rank, far ring and open ground harder),
+    // then the strands; the camera, the clock, the sound and the knobs keep running. Knobs set in the address are kept.
+    let lineMeshes: { mesh: { geometry: { instanceCount: number } }; n: number; k: 'plantsK' | 'veinsK' }[] = []
+    profile.apply = (id: Profile) => {
+      PR = PROF[id]
+      st.setBudget(PR.maxPr, PR.mpx)
+      if (!set.has('detail')) {
+        CU.uKeep!.value = Math.min(1, PR.k / PRload.k)
+        CU.uFarK!.value = Math.min(1, (PR.imp ? PR.far : 1) / (PRload.imp ? PRload.far : 1))
+        CU.uOpenK!.value = Math.min(1, (PR.imp ? 0.5 : 1) / (PRload.imp ? 0.5 : 1))
+      }
+      for (const l of lineMeshes) if (!set.has(l.k === 'plantsK' ? 'plants' : 'veins')) l.mesh.geometry.instanceCount = Math.round(l.n * Math.min(1, PR[l.k] / PRload[l.k]))
+      const ds = (window as unknown as { __districtStats?: Record<string, unknown> }).__districtStats; if (ds) ds.profile = id
     }
     /** the wheel's creak and the wind bed follow the sway (shared by both updaters) */
     const audioTick = (phase: number, p: Props, dt: number) => {
@@ -819,6 +839,9 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     lampH.obj.renderOrder = 0.05
     const lines = [fillMesh(ember, Ue, { mode: 'add', pop: 0, depth: true }), strandMesh(net, U, { lit: 0.4, fog: 0.013, depth: true }), dotPoints(net, U, { size: 1.5, depth: true, fog: 0.02 }), strandMesh(plants, U, { lit: 0.4, fog: 0.013, depth: true })]
     for (const o of lines) o.renderOrder = 0.6
+    const ic = (o: unknown) => o as { geometry: { instanceCount: number } }
+    lineMeshes = [{ mesh: ic(lines[1]), n: ic(lines[1]).geometry.instanceCount, k: 'veinsK' }, { mesh: ic(lines[3]), n: ic(lines[3]).geometry.instanceCount, k: 'plantsK' }]
+    if (PR !== PRload) profile.apply?.(profile.id)
     objs.push(...wheelObjs, lines[0], lines[1], lines[2], lines[3], lampH.obj, ...M.objs)
     flush(true)
     progress.full = Math.round(performance.now())
