@@ -97,25 +97,36 @@ const CLOUD_FRAG = (streak: boolean) => `varying vec3 vC; void main(){ ${streak 
 
 /** the cloud as points (and, optionally, streaks for every `every`-th point), depth-tested against the occluders */
 export function cloudObjects(cl: Cloud, U: KitU, CU: CloudU, streakEvery: number, WU?: WheelU, dense = false): Object3D[] {
-  const uniforms = { uPtK: { value: 1 }, uDenseD: { value: 14 }, uFloor: { value: 0 }, ...CU, uLP: U.uLP, uLC: U.uLC, uLK: U.uLK, ...(WU ?? {}) }
-  const mat = (streak: boolean) => new ShaderMaterial({ transparent: true, depthWrite: false, depthTest: true, blending: AdditiveBlending, uniforms, vertexShader: CLOUD_VERT(streak, !!WU, dense), fragmentShader: CLOUD_FRAG(streak) })
+  const n = cl.P.length / 3
+  return cloudChunk(cl, U, CU, 0, n, streakEvery, WU, dense, streakEvery > 0 ? Math.floor(n / streakEvery) * streakEvery : n).objs
+}
+
+/**
+ * Points [from, to) of a cloud as their own objects (a progressive build adds a cloud in chunks): the streaks keep the
+ * global every-th point, and uFade (0..1) fades the chunk in; at 1 it draws exactly what the whole cloud would.
+ */
+export function cloudChunk(cl: Cloud, U: KitU, CU: CloudU, from: number, to: number, streakEvery: number, WU?: WheelU, dense = false, streakTo = to) {
+  const fade = { value: 1 }
+  const uniforms = { uPtK: { value: 1 }, uDenseD: { value: 14 }, uFloor: { value: 0 }, ...CU, uLP: U.uLP, uLC: U.uLC, uLK: U.uLK, ...(WU ?? {}), uFade: fade }
+  const mat = (streak: boolean) => new ShaderMaterial({ transparent: true, depthWrite: false, depthTest: true, blending: AdditiveBlending, uniforms, vertexShader: CLOUD_VERT(streak, !!WU, dense).replace('varying vec3 vC;', 'varying vec3 vC; uniform float uFade;').replace('gl_Position = projectionMatrix * mv;', 'vC *= uFade; gl_Position = projectionMatrix * mv;'), fragmentShader: CLOUD_FRAG(streak) })
   const g = new BufferGeometry()
-  g.setAttribute('position', new Float32BufferAttribute(cl.P, 3)); g.setAttribute('col', new Float32BufferAttribute(cl.C, 3))
+  g.setAttribute('position', new Float32BufferAttribute(cl.P.slice(from * 3, to * 3), 3)); g.setAttribute('col', new Float32BufferAttribute(cl.C.slice(from * 3, to * 3), 3))
   if (WU && cl.T) {
-    const n = cl.P.length / 3, tg = new Float32Array(n * 4), ph = new Float32Array(n)
-    for (let i = 0; i < n; i++) { for (let j = 0; j < 4; j++) tg[i * 4 + j] = cl.T[i * 5 + j]; ph[i] = cl.T[i * 5 + 4] }
+    const n = to - from, tg = new Float32Array(n * 4), ph = new Float32Array(n)
+    for (let i = 0; i < n; i++) { const k = from + i; for (let j = 0; j < 4; j++) tg[i * 4 + j] = cl.T[k * 5 + j]; ph[i] = cl.T[k * 5 + 4] }
     g.setAttribute('aTag', new Float32BufferAttribute(tg, 4)); g.setAttribute('aPh', new Float32BufferAttribute(ph, 1))
   }
-  const out: Object3D[] = [new Points(g, mat(false))]
+  const objs: Object3D[] = [new Points(g, mat(false))]
   if (streakEvery > 0) {
-    const n = Math.floor(cl.P.length / 3 / streakEvery), P = new Float32Array(n * 6), C = new Float32Array(n * 6), E = new Float32Array(n * 2)
-    for (let i = 0; i < n; i++) { const j = i * streakEvery; for (let k = 0; k < 3; k++) { P[i * 6 + k] = P[i * 6 + 3 + k] = cl.P[j * 3 + k]; C[i * 6 + k] = C[i * 6 + 3 + k] = cl.C[j * 3 + k] } E[i * 2 + 1] = 1 }
+    const first = Math.ceil(from / streakEvery) * streakEvery, n = Math.max(0, Math.ceil((Math.min(to, streakTo) - first) / streakEvery))
+    const P = new Float32Array(n * 6), C = new Float32Array(n * 6), E = new Float32Array(n * 2)
+    for (let i = 0; i < n; i++) { const j = first + i * streakEvery; for (let k = 0; k < 3; k++) { P[i * 6 + k] = P[i * 6 + 3 + k] = cl.P[j * 3 + k]; C[i * 6 + k] = C[i * 6 + 3 + k] = cl.C[j * 3 + k] } E[i * 2 + 1] = 1 }
     const lg = new BufferGeometry()
     lg.setAttribute('position', new Float32BufferAttribute(P, 3)); lg.setAttribute('col', new Float32BufferAttribute(C, 3)); lg.setAttribute('aEnd', new Float32BufferAttribute(E, 1))
-    out.push(new LineSegments(lg, mat(true)))
+    objs.push(new LineSegments(lg, mat(true)))
   }
-  for (const o of out) o.frustumCulled = false
-  return out
+  for (const o of objs) o.frustumCulled = false
+  return { objs, fade }
 }
 
 /** a window seen from outside: centre (local u, v on a face), size, and a point on its glass plane */

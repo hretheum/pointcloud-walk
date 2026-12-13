@@ -13,7 +13,7 @@ import { BoxGeometry, Mesh, MeshBasicMaterial, CircleGeometry, type Object3D } f
 import type { Knob } from './forms-params'
 import type { Props } from './forms-common'
 import { mountKit, Sketch, colonize, cords, hyphae, smoothTree, meander, smoothstep, strandMesh, fillMesh, dotPoints, halo, backdrop, storyAt, setLight, drawMask, maskAt, makeRand, vnoise, TAU, type Node, type V3, type RGB, type KitU } from './growth-kit'
-import { Cloud, cloudObjects, type CloudU, type WheelU, type WinRef } from './growth-district'
+import { Cloud, cloudObjects, cloudChunk, type CloudU, type WheelU, type WinRef } from './growth-district'
 import { car } from './growth-district-car'
 import { districtAudio, rms, unlockAudio, releaseAudio, type DistrictAudio } from './growth-district-audio'
 import { Flora } from './growth-district-flora'
@@ -111,7 +111,12 @@ interface Face { o: V3; u: V3; n: V3; w: number; h: number; front: boolean; near
 interface Win extends WinRef { face: Face }
 
 export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opts: { capture?: boolean } = {}) {
-  return mountKit(canvas, getProps, { ...opts, background: 0x010204, t0: () => (startState.phase0 ?? 0) * (getProps().loop || 60) }, (st) => {
+  // the start of this load: fixed by ?start=, 0 when capturing, else random (decided before the progressive build)
+  if (startState.phase0 === null) {
+    const qs = new URLSearchParams(location.search).get('start')
+    startState.phase0 = qs !== null && Number.isFinite(Number(qs)) ? ((Number(qs) % 1) + 1) % 1 : opts.capture ? 0 : Math.random()
+  }
+  return mountKit(canvas, getProps, { ...opts, background: 0x010204, budgetMs: (ms) => (ms < 400 ? 8 : 40), t0: () => (startState.phase0 ?? 0) * (getProps().loop || 60) }, function* (st) {
     const T0 = performance.now()
     const PR = PROF[profile.id]
     // every tier builds exactly the full layout from the one random stream of the approved version (same buildings,
@@ -134,6 +139,107 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     const occ = new MeshBasicMaterial({ color: 0x000000 })
     const objs: Object3D[] = []
     const gr = new Mesh(new CircleGeometry(400, 64), occ); gr.rotation.x = -Math.PI / 2; gr.position.y = -0.03; objs.push(gr)
+    /** the camera on the ring at a phase: position, the look direction (tilt applied, clamped), for the frame and the start chooser */
+    const camPose = (phase: number, p: Props, portrait: boolean) => {
+      const a = phase * TAU * Math.round(p.camLaps), R = p.camRadius > 0 ? p.camRadius : portrait ? (PR.near ? RING - 1 : RING + 5) : RING + 1.5, H = portrait ? (PR.near ? p.tall * 0.45 : p.tall) : p.height
+      const pos: V3 = [Math.cos(a) * R, H + 0.04 * Math.sin(phase * TAU * 30), Math.sin(a) * R]
+      const tan: V3 = [-Math.sin(a), 0, Math.cos(a)], inw: V3 = [-Math.cos(a), 0, -Math.sin(a)]
+      // phones in portrait look along the curving street (near blocks with their signs and windows on one side, cars and
+      // the park on the other); other portrait screens look across the park as before
+      const tg: V3 = portrait && PR.near ? [pos[0] + (tan[0] * 0.85 + inw[0] * 0.4) * 30, H * 1.05, pos[2] + (tan[2] * 0.85 + inw[2] * 0.4) * 30] : portrait ? [pos[0] + (tan[0] * 0.3 + inw[0] * 0.95) * 30, H * 0.92, pos[2] + (tan[2] * 0.3 + inw[2] * 0.95) * 30] : [pos[0] + (tan[0] * 0.62 + inw[0] * 0.78) * 20, H + 5.5, pos[2] + (tan[2] * 0.62 + inw[2] * 0.78) * 20]
+      // tilt: the default pitch plus the knob, clamped so the horizon never flips; portrait uses part of it
+      const dx = tg[0] - pos[0], dy = tg[1] - pos[1], dz = tg[2] - pos[2], hz = Math.hypot(dx, dz)
+      const pitch = Math.max(-1.35, Math.min(1.35, Math.atan2(dy, hz) + ((portrait ? (PR.near ? 0.15 : 0.5) : 1) * p.camTilt * Math.PI) / 180))
+      const dir: V3 = [(dx / hz) * Math.cos(pitch), Math.sin(pitch), (dz / hz) * Math.cos(pitch)]
+      return { a, pos, tan, H, dx, dz, hz, pitch, dir }
+    }
+    const CU: CloudU = { uFloor: { value: 0 }, uDenseD: { value: PR.near ? 24 : 14 }, uPtK: { value: 1 }, uGain: { value: 1 }, uScanO: { value: [0, 0, 0] }, uScanR: { value: 0 }, uVel: { value: [0, 0, 0] }, uFogK: { value: 0.016 }, uPx: U.uPx }
+    // the wind: a slow irregular sway of the rim (periodic in the loop), the cabins swinging behind it
+    const theta = (ph: number, w: number) => 0.06 * w * (0.55 * Math.sin(TAU * ph * 2 + 0.3) + 0.3 * Math.sin(TAU * ph * 5 + 1.1) + 0.15 * Math.sin(TAU * ph * 9 + 2.0))
+    const gust = (ph: number) => 0.5 + 0.5 * (0.6 * Math.sin(TAU * ph * 3 + 0.7) + 0.4 * Math.sin(TAU * ph * 7 + 2.1))
+    // the audio engine and its on/off state outlive remounts (module-level), so changing a knob never orphans a sound
+    let audio: DistrictAudio | null = soundState.on ? districtAudio() : null, soundOn = soundState.on, lastPh = -1
+    if (!opts.capture) {
+      document.querySelector('.ctl')?.remove()
+      const bar = document.createElement('div'); bar.className = 'ctl'
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = '♪ Sound on'; b.setAttribute('aria-pressed', 'false')
+      b.addEventListener('click', () => {
+        if (!audio) audio = districtAudio()
+        audio.setAnchors(anchors)
+        soundOn = !soundOn; soundState.on = soundOn; audio.live = soundOn
+        // off: the output stage to exactly 0 at once, then the context suspended (nothing processed at all)
+        if (soundOn) {
+          // synchronously inside the tap (phones need the gesture); if the context does not run, offer the tap again
+          const au = audio
+          void unlockAudio(au).then(() => { if (au.ctx.state !== 'running' && soundState.on) { soundOn = false; soundState.on = false; au.live = false; b.textContent = '♪ Sound on (tap again)'; b.setAttribute('aria-pressed', 'false') } })
+        } else {
+          releaseAudio(); const au = audio; au.out.gain.cancelScheduledValues(au.ctx.currentTime); au.out.gain.setValueAtTime(0, au.ctx.currentTime); setTimeout(() => { if (!soundState.on) void au.ctx.suspend() }, 250) }
+        b.textContent = soundOn ? '♪ Mute' : '♪ Sound on'; b.setAttribute('aria-pressed', String(soundOn))
+      })
+      b.textContent = soundOn ? '♪ Mute' : '♪ Sound on'; b.setAttribute('aria-pressed', String(soundOn))
+      bar.append(b); document.body.append(bar)
+    }
+    ;(window as unknown as { __audio: unknown }).__audio = { rms: () => (audio ? rms(audio) : 0), state: () => audio?.ctx.state ?? 'none' }
+    let anchors: Record<string, V3[]> = {}
+    /** the point clouds' uniforms for this frame (shared by the early and the final updater) */
+    const setCU = (pos: V3, tan: V3, phase: number, p: Props) => {
+      const ex = p.bright > 0 ? p.bright : PR.bright
+      CU.uGain.value = p.gain * PR.gain * ex; CU.uFloor!.value = PR.floor; CU.uPtK!.value = PR.ptK; CU.uScanO.value = [pos[0], 0, pos[2]]; CU.uScanR.value = ((phase * 4) % 1) * 70 * (p.scan > 0 ? 1 : 0) + (p.scan > 0 ? 0 : 1e4)
+      CU.uVel.value = [tan[0] * p.streak * 0.6, 0, tan[2] * p.streak * 0.6]
+    }
+    /** the wheel's creak and the wind bed follow the sway (shared by both updaters) */
+    const audioTick = (phase: number, p: Props, dt: number) => {
+      if (!audio || !soundOn || lastPh < 0) return
+      const loopS = p.loop || 60, dph = 0.002, th = theta(phase, p.wind)
+      const w = (theta(phase + dph, p.wind) - th) / (dph * loopS)
+      const sw = 0.09 * p.wind * (0.6 + 0.4 * gust(phase)) * (3 * Math.cos(phase * TAU * 3) + 0.45 * 7 * Math.cos(phase * TAU * 7)) * TAU / loopS
+      // the button is the master switch; two volumes: the background (wind bed and night sounds) and the wheel's creak
+      audio.mix(p.ambient > 0 || p.creakVol > 0 ? 1 : 0, p.ambient, p.creakVol, p.ambient)
+      if (dt < 0.5) audio.update(w, sw, Math.min(1, p.wind / 1.5), gust(phase), dt)
+    }
+    // ---- progressive build (8 ms of work per frame for the first 0.4 s, then 40 ms, so the first dots come at once and the
+    // rest within a few seconds while the camera already moves): the clouds go to the screen in chunks as they are generated, nearest first (the near blocks
+    // and the ring come first in the generation order), each chunk fading in; the occluders appear with their block
+    let added = 0
+    // time to the first dots and to the full scene, in ms since the page started (window.__districtProgress)
+    const progress: { firstDots: number; full: number } = { firstDots: 0, full: 0 }
+    ;(window as unknown as { __districtProgress: unknown }).__districtProgress = progress
+    const chunks: { cl: Cloud; at: number; every: number; ro: number; dense: boolean }[] = []
+    const fades: { u: { value: number }; t: number }[] = []
+    const addChunk = (c: (typeof chunks)[number], to: number, streakTo: number) => {
+      if (to <= c.at) return
+      if (!progress.firstDots) progress.firstDots = Math.round(performance.now())
+      const { objs: o, fade } = cloudChunk(c.cl, U, CU, c.at, to, c.every, undefined, c.dense, streakTo)
+      o[0].renderOrder = c.ro; if (o[1]) o[1].renderOrder = c.ro + 0.05
+      for (const x of o) st.scene.add(x)
+      if (!opts.capture) { fade.value = 0; fades.push({ u: fade, t: performance.now() }) }
+      c.at = to
+    }
+    let lastFlush = 0
+    const flush = (force = false) => {
+      for (; added < objs.length; added++) { objs[added].frustumCulled = false; st.scene.add(objs[added]) }
+      if (!force && performance.now() - lastFlush < 90) return undefined
+      lastFlush = performance.now()
+      for (const c of chunks) { const n = c.cl.P.length / 3; const lim = c.every > 0 ? n - (n % c.every) : n; addChunk(c, lim, lim) }
+      return undefined
+    }
+    const fadeTick = () => { const now = performance.now(); for (let i = fades.length - 1; i >= 0; i--) { const f = fades[i], k = Math.min(1, (now - f.t) / 450); f.u.value = k; if (k >= 1) fades.splice(i, 1) } }
+    // until the build ends: the camera, the scan and the sound already run
+    const earlyUpd = (phase: number, p: Props) => {
+      const { w, h } = st.size(), portrait = h > w * 1.15
+      const pose = camPose(phase, p, portrait)
+      st.setFov(p.camFov > 0 ? p.camFov : 60, p.camFov > 0 ? Math.min(p.camFov, PR.hfov) : PR.hfov)
+      cam.position.set(...pose.pos)
+      cam.lookAt(pose.pos[0] + pose.dir[0] * 20, pose.pos[1] + pose.dir[1] * 20, pose.pos[2] + pose.dir[2] * 20)
+      setCU(pose.pos, pose.tan, phase, p)
+      const dt = Math.max(0.001, (((phase - lastPh) % 1 + 1) % 1) * (p.loop || 60))
+      audioTick(phase, p, dt); lastPh = phase
+      fadeTick()
+    }
+    ;(window as unknown as { __districtStats: unknown }).__districtStats = { profile: profile.id, start: +(startState.phase0 as number).toFixed(4), building: true }
+    // render order groups keep the draw order of the one-shot build: lamp halo, cloud points, cloud streaks, wheel, props, lines
+    chunks.push({ cl, at: 0, every: small ? 0 : 2, ro: 0.1, dense: false })
+    yield earlyUpd
     const add = (a: V3, b: V3, k: number): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
     const sc = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k]
     const at = (f: Face, u: number, v: number, d = 0): V3 => [f.o[0] + f.u[0] * u + f.n[0] * d, f.o[1] + v, f.o[2] + f.u[2] * u + f.n[2] * d]
@@ -152,6 +258,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     const DB = P.decay
     const flora = new Flora(plants, rand)
     const pcl = new Cloud(rand, P.detail)
+    chunks.push({ cl: pcl, at: 0, every: small ? 0 : 3, ro: 0.4, dense: true })
     pcl.sub = subR; if (tierFrac < 1) pcl.keep = () => Math.max(tierFrac, 0.6) // dense props, dimmed with distance (cars, shelters, kiosks, signs, letters, kerbs, the pavilion)
     const balcSpots: Spot[] = []
     const faces: Face[] = [], wins: Win[] = [], blocks: { C: V3; X: V3; Z: V3; W: number; D: number; near: boolean }[] = []
@@ -172,7 +279,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     const WORDS = ['СЛАВА ТРУДУ', 'ГАСТРОНОМ', 'ДОМ КУЛЬТУРЫ', 'МИРУ — МИР']
     const signCams: { pos: V3; at: V3 }[] = []
     // ---- a block: occluder, faces with panels, joints, windows, balconies, stairwell strip, canopy, pipes, AC, decay
-    const block = (cx: number, cz: number, ang: number, W: number, D: number, floors: number, near: boolean, word?: string) => {
+    const block = function* (cx: number, cz: number, ang: number, W: number, D: number, floors: number, near: boolean, word?: string) {
       const H = floors * 2.8, X: V3 = [-Math.sin(ang), 0, Math.cos(ang)], Z: V3 = [Math.cos(ang), 0, Math.sin(ang)], C: V3 = [cx, 0, cz]
       const sagB = near && rand() < 0.4 * DB ? 0.5 + rand() * 0.8 : 0
       const box = new Mesh(new BoxGeometry(W - 0.5, H - 0.2, D - 0.5), occ)
@@ -330,6 +437,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
           cl.quad(add(add(foot, f.u, -cw / 2), f.n, -1.2), sc(f.u, cw), add(sc(f.n, 2.6), [0, 2.6 * Math.sin(tilt), 0], 1), 80, () => concrete(Y, 0, 1, 0))
           for (let j = 0; j < 260 * cl.k; j++) { const r = Math.pow(rand(), 0.6) * 2.2, a = rand() * TAU; cl.pt([foot[0] + Math.cos(a) * r, Math.max(0.02, (1 - r / 2.2) * 0.5 * rand()), foot[2] + Math.sin(a) * r], sc(PLASTER, 0.7) as RGB) }
         }
+        yield flush()
       }
       if (!near) return
       // roof: machine room on towers, antennas, vent stacks, sometimes letters on a lattice frame
@@ -381,9 +489,9 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     let wi = 0
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * TAU + (rand() - 0.5) * 0.08, tower = i % 2 === 1
-      block(Math.cos(a) * (tower ? 53 : 56), Math.sin(a) * (tower ? 53 : 56), a, tower ? 14 : 22, tower ? 14 : 11, tower ? 13 + Math.floor(rand() * 4) : 5 + Math.floor(rand() * 5), true, i % 3 === 0 ? WORDS[wi++ % WORDS.length] : undefined)
+      yield* block(Math.cos(a) * (tower ? 53 : 56), Math.sin(a) * (tower ? 53 : 56), a, tower ? 14 : 22, tower ? 14 : 11, tower ? 13 + Math.floor(rand() * 4) : 5 + Math.floor(rand() * 5), true, i % 3 === 0 ? WORDS[wi++ % WORDS.length] : undefined)
     }
-    for (let i = 0; i < 16; i++) { const a = ((i + 0.5) / 16) * TAU, Rb = 98 + rand() * 18; block(Math.cos(a) * Rb, Math.sin(a) * Rb, a, 26 + rand() * 14, 12, 8 + Math.floor(rand() * 8), false) }
+    for (let i = 0; i < 16; i++) { const a = ((i + 0.5) / 16) * TAU, Rb = 98 + rand() * 18; yield* block(Math.cos(a) * Rb, Math.sin(a) * Rb, a, 26 + rand() * 14, 12, 8 + Math.floor(rand() * 8), false) }
     // ---- ground: scan rings around stations along the ring street, scan shadows behind the near blocks
     const stations: V3[] = Array.from({ length: 36 }, (_, i) => [Math.cos((i / 36) * TAU) * RING, 1.5, Math.sin((i / 36) * TAU) * RING])
     const nearB = blocks.filter((b) => b.near)
@@ -448,6 +556,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       return [k * 0.75, k * 1.1, k * 0.7]
     }
     for (const s of stations) for (let ring = 1; ring < 24; ring++) {
+      if (ring === 1) yield flush()
       const r = 0.4 * Math.pow(ring, 1.18), n = Math.round(r * 9 * cl.k)
       for (let i = 0; i < n; i++) {
         const a = rand() * TAU, x = s[0] + Math.cos(a) * r + (rand() - 0.5) * 0.05, z = s[2] + Math.sin(a) * r + (rand() - 0.5) * 0.05
@@ -456,7 +565,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
         cl.pt([x, 0.02 + heave(x, z), z], groundCol(x, z, 1.05 - ring * 0.025))
       }
     }
-    for (let i = 0; i < 30000 * cl.k; i++) { const a = rand() * TAU, R = Math.sqrt(rand()) * 90, x = Math.cos(a) * R, z = Math.sin(a) * R; if (nearCrack(x, z) || inHole(x, z)) continue; cl.pt([x, 0.02 + heave(x, z), z], groundCol(x, z, 0.6)) }
+    for (let i = 0; i < 30000 * cl.k; i++) { if (i % 6000 === 0) yield flush(); const a = rand() * TAU, R = Math.sqrt(rand()) * 90, x = Math.cos(a) * R, z = Math.sin(a) * R; if (nearCrack(x, z) || inHole(x, z)) continue; cl.pt([x, 0.02 + heave(x, z), z], groundCol(x, z, 0.6)) }
     // plants breaking through the asphalt: grass along the cracks, saplings here and there
     const sapling = (x: number, z: number, h: number, g = -1) => {
       const tn: Node[] = [{ p: [x, 0, z], parent: -1, d: 0, kids: 0 }]
@@ -468,6 +577,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       cords(plants, tn, { col: () => [0.5, 0.78, 0.42], emit: () => 0.4, radius: 4, maxK: 4 })
       for (let i = s0 * 2; i < plants.G.length; i++) plants.G[i] = g
     }
+    yield flush()
     // ---- urban succession (lines in the plant layer): pioneers in the cracks and joints, ruderal patches, woody
     // colonisers along the kerbs, in damp and sandy spots, climbers, mature trees and thickets at the district's edge
     const pk = P.plants * (small ? 0.55 : 1), owlSpots: V3[] = [], grassSpots: V3[] = []
@@ -486,9 +596,10 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     for (const t of matureT) { flora.mature(t, 8 + rand() * 7); owlSpots.push([t[0], 9, t[2]]) }
     // thickets merging into a young forest at the district's edges, between and behind the blocks
     const inFoot = (x: number, z: number) => blocks.some((b) => { const lx = (x - b.C[0]) * b.X[0] + (z - b.C[2]) * b.X[2], lz = (x - b.C[0]) * b.Z[0] + (z - b.C[2]) * b.Z[2]; return Math.abs(lx) < b.W / 2 + 1 && Math.abs(lz) < b.D / 2 + 1 })
-    for (let i = 0; i < 45 * pk; i++) { const a = rand() * TAU, R = 63 + rand() * 30, x = Math.cos(a) * R, z = Math.sin(a) * R; if (inFoot(x, z)) continue; const r = rand(), h = 3 + rand() * 6; if (r < 0.45) flora.birch([x, 0, z], h); else if (r < 0.65) flora.aspen([x, 0, z], h); else if (r < 0.8) flora.maple([x, 0, z], h * 0.8); else if (r < 0.9) flora.locust([x, 0, z], h * 0.7); else flora.elder([x, 0, z], 2.5); if (rand() < 0.3) owlSpots.push([x, h * 0.8, z]) }
+    for (let i = 0; i < 45 * pk; i++) { if (i % 6 === 0) yield flush(); const a = rand() * TAU, R = 63 + rand() * 30, x = Math.cos(a) * R, z = Math.sin(a) * R; if (inFoot(x, z)) continue; const r = rand(), h = 3 + rand() * 6; if (r < 0.45) flora.birch([x, 0, z], h); else if (r < 0.65) flora.aspen([x, 0, z], h); else if (r < 0.8) flora.maple([x, 0, z], h * 0.8); else if (r < 0.9) flora.locust([x, 0, z], h * 0.7); else flora.elder([x, 0, z], 2.5); if (rand() < 0.3) owlSpots.push([x, h * 0.8, z]) }
     // Virginia creeper climbing some facades
     for (const f of faces.filter((f) => f.near && rand() < 0.22)) flora.creeper(at(f, f.w * (0.2 + rand() * 0.6), 0, 0), f.u, f.n, 4 + rand() * 9, 5)
+    yield flush()
     // ---- street furniture as points
     const lampPos: V3[] = []
     for (let i = 0; i < 18; i++) {
@@ -554,6 +665,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       pcl.quad(add(add(C, T, -1.8), [N[0] * -1.6, 1.35, N[2] * -1.6], 1), sc(T, 3.6), sc(N, 3.2), 150, () => METAL)
       pcl.box(add(C, Y, 1.7), T, N, 2.4, 0.5, 0.2, 400, [0.22, 0.18, 0.14])
     }
+    yield flush()
     // abandoned cars: old saloons and a van, rusting where they stopped (one with a tree through the roof)
     const carSpots: [number, number, number, Parameters<typeof car>[3]][] = [
       [0.25, RING - 1.8, 0.25, { doorOpen: true, flat: [0, 2] }],
@@ -570,6 +682,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       if (tp) sapling(tp[0], tp[2], 5 + rand() * 2)
       carCams.push({ pos: [C[0] + c * 4.5 + -s2 * 3.5, 2.0, C[2] + s2 * 4.5 + c * 3.5], at: [C[0], 0.8, C[2]] })
     }
+    yield flush()
     // ---- the Ferris wheel (own design) as points: trussed double rim, spokes, hub, A-frame legs, gondolas
     const WC: V3 = [-4, 16, 3], WR = 13, wa = 0.7, WX: V3 = [Math.cos(wa), 0, Math.sin(wa)], WZ: V3 = [-Math.sin(wa), 0, Math.cos(wa)]
     const wp = (r: number, t: number, z: number): V3 => add(add([WC[0], WC[1] + Math.sin(t) * r, WC[2]], WX, Math.cos(t) * r), WZ, z)
@@ -596,6 +709,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
         wcl.pt(add(add([c[0], c[1] + yy * 1.0, c[2]], WX, x * 1.0), WZ, z * 0.85), yy > 0.45 ? [0.14, 0.1, 0.08] : [0.1, 0.1, 0.11])
       }
     }
+    yield flush()
     // ---- the bumper-car pavilion: a floor plate, posts, a flat roof with a ceiling grid, cars on poles, a fence
     {
       const C: V3 = [14, 0, -10], a = 0.4, T: V3 = [Math.cos(a), 0, Math.sin(a)], N: V3 = [-Math.sin(a), 0, Math.cos(a)]
@@ -610,6 +724,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       }
       for (let u = -8; u < 8; u += 0.6) for (const v of [-5.3, 5.3]) pcl.rod(add(add(C, T, u), N, v), add(add(add(C, T, u), N, v), Y, 1.0), 30, METAL, 0.02)
     }
+    yield flush()
     // ---- mycelium (fine glowing lines): the ground from the park, then facades and the wheel where it arrives
     const net = new Sketch()
     const myc = (y: number): RGB => { const t = Math.min(1, Math.max(0, y / 30)); return [0.92 - 0.3 * t, 0.8 + 0.1 * t, 0.55 + 0.3 * t] }
@@ -626,6 +741,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     const arrive = (p: V3) => { let bd = Infinity, g = 0; for (let i = 0; i < gn.length; i += 2) { const d = Math.hypot(gn[i].p[0] - p[0], gn[i].p[2] - p[2]); if (d < bd) { bd = d; g = gn[i].d } } return g + bd }
     const sets: Node[][] = [gnM]
     for (const f of nearF) {
+      yield flush()
       const off = 0.3, nA = Math.min(360, Math.round(f.w * f.h * 0.13 * P.veins)), fn: Node[] = []
       for (let s = 0; s < 2; s++) { const p = at(f, f.w * (0.2 + 0.6 * rand()), 0.05, off); fn.push({ p, parent: -1, d: arrive(p), kids: 0 }) }
       const fa: V3[] = []
@@ -646,6 +762,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       cords(net, s, { col: (n) => myc(n.p[1]), emit: () => 0.8, radius: 4, maxK: 2, w: 0.8 })
       for (const n of s) if (rand() < 0.07 * P.veins) { const a = rand() * TAU; hy.grow(n.p, [Math.cos(a), (rand() - 0.5) * (s === gnM ? 0 : 1.5), Math.sin(a)], n.d, 0.4 + rand() * 1.0, 0.5, myc(n.p[1]), s === gnM ? flatG : (p) => p, 2, 0.45, 0.004) }
     }
+    yield flush()
     // ---- a few windows smoulder (an uneven glow low in the window), one lamp too
     const ember = new Sketch()
     const frontW = wins.filter((w) => w.face.front)
@@ -675,40 +792,14 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     const planSpots: Spot[] = [...frontW.filter((w) => !lit.includes(w) && w.vc > 2).map((w) => ({ c: w.at(w.uc, w.vc, 0), u: w.face.u, n: w.face.n, hw: w.w / 2, hh: w.h / 2, kind: 0 as const })), ...balcSpots]
     let mutPlan: ReturnType<typeof M.plan> | null = null, mutFrames = 0
     ;(window as unknown as { __mutants: unknown }).__mutants = M.state
+    yield flush()
     // ---- assemble
     U.uAmb.value = 0.1
     U.uFillW.value = 0.05
-    const CU: CloudU = { uFloor: { value: 0 }, uDenseD: { value: PR.near ? 24 : 14 }, uPtK: { value: 1 }, uGain: { value: 1 }, uScanO: { value: [0, 0, 0] }, uScanR: { value: 0 }, uVel: { value: [0, 0, 0] }, uFogK: { value: 0.016 }, uPx: U.uPx }
     const Ue: KitU = { ...U, uLight: { value: 1 } }
     const WU: WheelU = { uWC: { value: [...WC] }, uWAx: { value: [...WZ] }, uTh: { value: 0 }, uSw: { value: 0 }, uT: { value: 0 } }
-    // the wind: a slow irregular sway of the rim (periodic in the loop), the cabins swinging behind it
-    const theta = (ph: number, w: number) => 0.06 * w * (0.55 * Math.sin(TAU * ph * 2 + 0.3) + 0.3 * Math.sin(TAU * ph * 5 + 1.1) + 0.15 * Math.sin(TAU * ph * 9 + 2.0))
-    const gust = (ph: number) => 0.5 + 0.5 * (0.6 * Math.sin(TAU * ph * 3 + 0.7) + 0.4 * Math.sin(TAU * ph * 7 + 2.1))
-    // the audio engine and its on/off state outlive remounts (module-level), so changing a knob never orphans a sound
-    let audio: DistrictAudio | null = soundState.on ? districtAudio() : null, soundOn = soundState.on, lastPh = -1
-    if (!opts.capture) {
-      document.querySelector('.ctl')?.remove()
-      const bar = document.createElement('div'); bar.className = 'ctl'
-      const b = document.createElement('button'); b.type = 'button'; b.textContent = '♪ Sound on'; b.setAttribute('aria-pressed', 'false')
-      b.addEventListener('click', () => {
-        if (!audio) audio = districtAudio()
-        audio.setAnchors(anchors)
-        soundOn = !soundOn; soundState.on = soundOn; audio.live = soundOn
-        // off: the output stage to exactly 0 at once, then the context suspended (nothing processed at all)
-        if (soundOn) {
-          // synchronously inside the tap (phones need the gesture); if the context does not run, offer the tap again
-          const au = audio
-          void unlockAudio(au).then(() => { if (au.ctx.state !== 'running' && soundState.on) { soundOn = false; soundState.on = false; au.live = false; b.textContent = '♪ Sound on (tap again)'; b.setAttribute('aria-pressed', 'false') } })
-        } else {
-          releaseAudio(); const au = audio; au.out.gain.cancelScheduledValues(au.ctx.currentTime); au.out.gain.setValueAtTime(0, au.ctx.currentTime); setTimeout(() => { if (!soundState.on) void au.ctx.suspend() }, 250) }
-        b.textContent = soundOn ? '♪ Mute' : '♪ Sound on'; b.setAttribute('aria-pressed', String(soundOn))
-      })
-      b.textContent = soundOn ? '♪ Mute' : '♪ Sound on'; b.setAttribute('aria-pressed', String(soundOn))
-      bar.append(b); document.body.append(bar)
-    }
-    ;(window as unknown as { __audio: unknown }).__audio = { rms: () => (audio ? rms(audio) : 0), state: () => audio?.ctx.state ?? 'none' }
     // where the night sounds come from (world positions)
-    const anchors: Record<string, V3[]> = {
+    anchors = {
       wolves: Array.from({ length: 6 }, (_, i) => [Math.cos(i * 1.05 + 0.3) * 240, 4, Math.sin(i * 1.05 + 0.3) * 240] as V3),
       owls: owlSpots.length ? owlSpots : [[0, 8, 0]], frogs: holesG.map((h) => [h.x, 0, h.z] as V3), grass: grassSpots.length ? grassSpots : [[0, 0, 0]],
       windows: Array.from({ length: 80 }, () => { const w = wins[Math.floor(rand() * wins.length)]; return w.at(w.uc, w.vc, 0) }),
@@ -722,42 +813,16 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
     if (!set.has('plants')) plants.thin(PR.plantsK, subR)
     if (!set.has('veins')) net.thin(PR.veinsK, subR)
     const lampH = halo(lampEmber, [1, 0.5, 0.2], 60, U, true)
-    objs.push(
-      ...cloudObjects(cl, U, CU, small ? 0 : 2), ...cloudObjects(wcl, U, CU, 0, WU), ...cloudObjects(pcl, U, CU, small ? 0 : 3, undefined, true),
-      fillMesh(ember, Ue, { mode: 'add', pop: 0, depth: true }), strandMesh(net, U, { lit: 0.4, fog: 0.013, depth: true }), dotPoints(net, U, { size: 1.5, depth: true, fog: 0.02 }),
-      strandMesh(plants, U, { lit: 0.4, fog: 0.013, depth: true }), lampH.obj, ...M.objs,
-    )
-    for (const o of objs) { o.frustumCulled = false; st.scene.add(o) }
-    ;(window as unknown as { __districtStats: unknown }).__districtStats = { profile: profile.id, points: (cl.P.length + pcl.P.length + wcl.P.length) / 3, strands: net.E.length + plants.E.length, buildMs: Math.round(performance.now() - T0) }
-    /** the camera on the ring at a phase: position, the look direction (tilt applied, clamped), for the frame and the start chooser */
-    const camPose = (phase: number, p: Props, portrait: boolean) => {
-      const a = phase * TAU * Math.round(p.camLaps), R = p.camRadius > 0 ? p.camRadius : portrait ? (PR.near ? RING - 1 : RING + 5) : RING + 1.5, H = portrait ? (PR.near ? p.tall * 0.45 : p.tall) : p.height
-      const pos: V3 = [Math.cos(a) * R, H + 0.04 * Math.sin(phase * TAU * 30), Math.sin(a) * R]
-      const tan: V3 = [-Math.sin(a), 0, Math.cos(a)], inw: V3 = [-Math.cos(a), 0, -Math.sin(a)]
-      // phones in portrait look along the curving street (near blocks with their signs and windows on one side, cars and
-      // the park on the other); other portrait screens look across the park as before
-      const tg: V3 = portrait && PR.near ? [pos[0] + (tan[0] * 0.85 + inw[0] * 0.4) * 30, H * 1.05, pos[2] + (tan[2] * 0.85 + inw[2] * 0.4) * 30] : portrait ? [pos[0] + (tan[0] * 0.3 + inw[0] * 0.95) * 30, H * 0.92, pos[2] + (tan[2] * 0.3 + inw[2] * 0.95) * 30] : [pos[0] + (tan[0] * 0.62 + inw[0] * 0.78) * 20, H + 5.5, pos[2] + (tan[2] * 0.62 + inw[2] * 0.78) * 20]
-      // tilt: the default pitch plus the knob, clamped so the horizon never flips; portrait uses part of it
-      const dx = tg[0] - pos[0], dy = tg[1] - pos[1], dz = tg[2] - pos[2], hz = Math.hypot(dx, dz)
-      const pitch = Math.max(-1.35, Math.min(1.35, Math.atan2(dy, hz) + ((portrait ? (PR.near ? 0.15 : 0.5) : 1) * p.camTilt * Math.PI) / 180))
-      const dir: V3 = [(dx / hz) * Math.cos(pitch), Math.sin(pitch), (dz / hz) * Math.cos(pitch)]
-      return { a, pos, tan, H, dx, dz, hz, pitch, dir }
-    }
-    // the start of this load: fixed by ?start=, 0 when capturing, else one of the better half of 24 random phases
-    // (smouldering windows and near dark windows in the first view), so loads differ widely
-    if (startState.phase0 === null) {
-      const qs = new URLSearchParams(location.search).get('start')
-      if (qs !== null && Number.isFinite(Number(qs))) startState.phase0 = ((Number(qs) % 1) + 1) % 1
-      else if (opts.capture) startState.phase0 = 0
-      else {
-        const { w, h } = st.size(), portrait = h > w * 1.15
-        const seen = (pose: ReturnType<typeof camPose>, q: V3, far: number) => { const vx = q[0] - pose.pos[0], vy = q[1] - pose.pos[1], vz = q[2] - pose.pos[2], d = Math.hypot(vx, vy, vz); return d < far && (vx * pose.dir[0] + vy * pose.dir[1] + vz * pose.dir[2]) / d > 0.8 }
-        const cands = Array.from({ length: 24 }, () => { const ph = Math.random(), pose = camPose(ph, P, portrait); return { ph, score: lights.filter((q) => seen(pose, q, 80)).length * 2 + Math.min(4, winSpots.filter((sp) => seen(pose, sp.c, 35)).length) * 0.5 + Math.random() } }).sort((x, y) => y.score - x.score)
-        // any of the better half, so loads differ widely and still open on something
-        startState.phase0 = cands[Math.floor(Math.random() * 12)].ph
-      }
-    }
-    ;(window as unknown as { __districtStats: Record<string, unknown> }).__districtStats.start = +(startState.phase0 as number).toFixed(4)
+    // the last chunks (points past the last streak step have no streak, as in the one-shot build), the wheel, the lines
+    for (const c of chunks) { const n = c.cl.P.length / 3; addChunk(c, n, c.every > 0 ? n - (n % c.every) : n) }
+    const wheelObjs = cloudObjects(wcl, U, CU, 0, WU); for (const o of wheelObjs) o.renderOrder = 0.3
+    lampH.obj.renderOrder = 0.05
+    const lines = [fillMesh(ember, Ue, { mode: 'add', pop: 0, depth: true }), strandMesh(net, U, { lit: 0.4, fog: 0.013, depth: true }), dotPoints(net, U, { size: 1.5, depth: true, fog: 0.02 }), strandMesh(plants, U, { lit: 0.4, fog: 0.013, depth: true })]
+    for (const o of lines) o.renderOrder = 0.6
+    objs.push(...wheelObjs, lines[0], lines[1], lines[2], lines[3], lampH.obj, ...M.objs)
+    flush(true)
+    progress.full = Math.round(performance.now())
+    ;(window as unknown as { __districtStats: unknown }).__districtStats = { profile: profile.id, start: +(startState.phase0 as number).toFixed(4), points: (cl.P.length + pcl.P.length + wcl.P.length) / 3, strands: net.E.length + plants.E.length, buildMs: Math.round(performance.now() - T0) }
     return (phase, p) => {
       const s = storyAt(phase, 0.1)
       U.uFront.value = s.front; U.uRetract.value = s.retract
@@ -773,14 +838,7 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
         const now = performance.now(); if (profile.t) { const f = 1000 / Math.max(1, now - profile.t); profile.slow = f < 40 ? profile.slow + (now - profile.t) : 0; profile.fast = f > 57 ? profile.fast + (now - profile.t) : 0; if (profile.slow > 3000) stepProfile(-1); else if (profile.fast > 6000) stepProfile(1) } profile.t = now
       }
       const loopS = p.loop || 60, dtN = Math.max(0.001, (((phase - lastPh) % 1 + 1) % 1) * loopS)
-      if (audio && soundOn && lastPh >= 0) {
-        const dt = dtN
-        const w = (theta(phase + dph, p.wind) - th) / (dph * loopS)
-        const sw = WU.uSw.value * (3 * Math.cos(phase * TAU * 3) + 0.45 * 7 * Math.cos(phase * TAU * 7)) * TAU / loopS
-        // the button is the master switch; two volumes: the background (wind bed and night sounds) and the wheel's creak
-        audio.mix(p.ambient > 0 || p.creakVol > 0 ? 1 : 0, p.ambient, p.creakVol, p.ambient)
-        if (dt < 0.5) audio.update(w, sw, Math.min(1, p.wind / 1.5), gust(phase), dt)
-      }
+      audioTick(phase, p, dtN)
       lastPh = phase
       // capture only: an outside driver (the 360 video in zone-lab) may take over the camera, the mutants, the scan and the
       // sound; it gets the scene's parts and returns true when it has placed everything for this frame
@@ -806,9 +864,8 @@ export function mountA07v3(canvas: HTMLCanvasElement, getProps: () => Props, opt
       else M.update(Math.min(0.5, dtN), cam, p.mutants, p.eyes, () => streetSp)
       if (audio && soundOn) audio.night(Math.min(0.5, dtN), pos, [dx / hz * Math.cos(pitch), Math.sin(pitch), dz / hz * Math.cos(pitch)])
       // the scan: a ring sweeping out from the walker four times a loop; streaks trail along the walk
-      const ex = p.bright > 0 ? p.bright : PR.bright
-      CU.uGain.value = p.gain * PR.gain * ex; CU.uFloor!.value = PR.floor; CU.uPtK!.value = PR.ptK; CU.uScanO.value = [pos[0], 0, pos[2]]; CU.uScanR.value = ((phase * 4) % 1) * 70 * (p.scan > 0 ? 1 : 0) + (p.scan > 0 ? 0 : 1e4)
-      CU.uVel.value = [tan[0] * p.streak * 0.6, 0, tan[2] * p.streak * 0.6]
+      setCU(pos, tan, phase, p)
+      fadeTick()
     }
   })
 }

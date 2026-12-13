@@ -483,8 +483,8 @@ export interface KitStage {
 
 /** mounts a direction: `setup` builds once and returns update(phase, props), called before each frame */
 export function mountKit(
-  canvas: HTMLCanvasElement, getProps: () => Props, opts: { capture?: boolean; background?: number; t0?: () => number },
-  setup: (s: KitStage) => (phase: number, props: Props) => void,
+  canvas: HTMLCanvasElement, getProps: () => Props, opts: { capture?: boolean; background?: number; t0?: () => number; budgetMs?: number | ((sinceMountMs: number) => number) },
+  setup: (s: KitStage) => ((phase: number, props: Props) => void) | Generator<((phase: number, props: Props) => void) | undefined, (phase: number, props: Props) => void, void>,
 ): FormEngine | null {
   let renderer: WebGLRenderer
   try { renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: !!opts.capture }) } catch { return null }
@@ -502,7 +502,20 @@ export function mountKit(
     setFov(fov, hfov) { if (pc) { pc.fov = fov; if (hfov !== undefined) pc.hfov = hfov } },
     setBudget(maxPr, mpx) { budget.maxPr = maxPr; budget.mpx = mpx },
   }
-  const update = setup(st)
+  // a setup may build progressively: a generator yields between pieces of work (an early updater it yields is used
+  // until the build ends) and returns the final updater; the live clock runs it a few milliseconds per frame, capture
+  // finishes it before the first frame
+  type Upd = (phase: number, props: Props) => void
+  const made = setup(st)
+  let update: Upd | null = null, early: Upd | null = null
+  let gen: Generator<Upd | undefined, Upd, void> | null = null
+  if (typeof made === 'function') update = made
+  else gen = made
+  const step = (ms: number) => {
+    if (!gen) return
+    const until = performance.now() + ms
+    do { const r = gen.next(); if (r.done) { update = r.value; gen = null; return } if (typeof r.value === 'function') early = r.value } while (performance.now() < until)
+  }
   const resize = () => {
     const { w, h } = st.size()
     const phone = Math.min(w, h) < 500
@@ -527,20 +540,23 @@ export function mountKit(
     const props = getProps()
     const loop = props.loop || 10
     const phase = (((t / loop) % 1) + 1) % 1
+    if (opts.capture) step(1e9)
     resize()
     U.uPhase.value = phase
-    update(phase, props)
+    ;(update ?? early)?.(phase, props)
     renderer.render(scene, st.camera)
   }
   // a page may start its clock elsewhere in the loop (t0, seconds, read after setup); renderAt is offset by the same
   const t0 = opts.t0 ? opts.t0() : 0
   let paused = false, raf = 0, disposed = false, tAcc = t0, last = performance.now()
+  const mountedAt = last
   const tick = () => {
     if (disposed) return
     const now = performance.now()
     if (!paused) tAcc += (now - last) / 1000
     last = now
     draw(tAcc)
+    step(typeof opts.budgetMs === 'function' ? opts.budgetMs(now - mountedAt) : opts.budgetMs ?? 8)
     raf = requestAnimationFrame(tick)
   }
   if (!opts.capture) raf = requestAnimationFrame(tick)
