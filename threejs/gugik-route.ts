@@ -133,9 +133,14 @@ export function buildRoute(S: Streets, o: { foot?: boolean; seed: number; speed:
       const l = Math.hypot(dx, dy) || 1
       // gaze: toward the path 22 m ahead (box-averaged over 4 m; 14 m still let the corner block fill the frame), not along the tangent: in a turn the tangent ray
       // runs across the corner block, the path point ahead lies in the new street, so the eye turns into it first
-      let gx = 0, gy = 0; for (let u = -2; u <= 2.001; u += 0.5) { const q = pt(fi + 22 + u); gx += q[0]; gy += q[1] }
-      gx = gx / 9 - px; gy = gy / 9 - py
-      const gl = Math.hypot(gx, gy); if (gl < 3) { gx = dx; gy = dy }
+      // toward what the walker can see of the path ahead: the directions to path points 4-22 m ahead, each weighted
+      // by how little of its line of sight (in plan) runs through buildings, so before a corner the gaze follows the
+      // current street and swings into the new one as it opens, never across the corner block; weights fall off
+      // smoothly with the blocked length (sampled every 0.25 m) so the swing has no steps
+      const blocked = (q: [number, number]) => { if (!o.solid) return 0; const L = Math.hypot(q[0] - px, q[1] - py), n = Math.ceil(L / 0.25); let b = 0; for (let k = 1; k < n; k++) if (o.solid(px + (q[0] - px) * k / n, py + (q[1] - py) * k / n)) b += L / n; return b }
+      let gx = 0, gy = 0
+      for (let dd = 4; dd <= 22; dd += 0.5) { const q = pt(fi + dd), vx = q[0] - px, vy = q[1] - py, vl = Math.hypot(vx, vy) || 1, w = Math.exp(-blocked(q) / 2) * Math.min(1, dd / 10); gx += w * vx / vl; gy += w * vy / vl }
+      const gl = Math.hypot(gx, gy); if (gl < 0.5) { gx = dx; gy = dy }
       const gn = Math.hypot(gx, gy) || 1
       return { x: px, y: py, dx: dx / l, dy: dy / l, gx: gx / gn, gy: gy / gn, i }
     },
