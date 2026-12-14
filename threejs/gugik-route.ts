@@ -138,8 +138,15 @@ export function buildRoute(S: Streets, o: { foot?: boolean; seed: number; speed:
       // current street and swings into the new one as it opens, never across the corner block; weights fall off
       // smoothly with the blocked length (sampled every 0.25 m) so the swing has no steps
       const blocked = (q: [number, number]) => { if (!o.solid) return 0; const L = Math.hypot(q[0] - px, q[1] - py), n = Math.ceil(L / 0.25); let b = 0; for (let k = 1; k < n; k++) if (o.solid(px + (q[0] - px) * k / n, py + (q[1] - py) * k / n)) b += L / n; return b }
+      // the gaze from a point of the path (cx, cy at fractional sample c); averaged over 7 points ±1.5 m along the
+      // walk (a low-pass in space, i.e. in time, stateless), so the discrete line-of-sight test cannot make it jitter
+      const gazeAt = (c: number): [number, number] => { const o0 = pt(c), cx = o0[0], cy = o0[1]; let ax = 0, ay = 0
+        const blk = (q: [number, number]) => { if (!o.solid) return 0; const L = Math.hypot(q[0] - cx, q[1] - cy), n = Math.ceil(L / 0.25); let b = 0; for (let k = 1; k < n; k++) if (o.solid(cx + (q[0] - cx) * k / n, cy + (q[1] - cy) * k / n)) b += L / n; return b }
+        for (let dd = 4; dd <= 22; dd += 0.5) { const q = pt(c + dd), vx = q[0] - cx, vy = q[1] - cy, vl = Math.hypot(vx, vy) || 1, w = Math.exp(-blk(q) / 2) * Math.min(1, dd / 10); ax += w * vx / vl; ay += w * vy / vl }
+        const al = Math.hypot(ax, ay) || 1; return [ax / al, ay / al] }
       let gx = 0, gy = 0
-      for (let dd = 4; dd <= 22; dd += 0.5) { const q = pt(fi + dd), vx = q[0] - px, vy = q[1] - py, vl = Math.hypot(vx, vy) || 1, w = Math.exp(-blocked(q) / 2) * Math.min(1, dd / 10); gx += w * vx / vl; gy += w * vy / vl }
+      for (let k = -3; k <= 3; k++) { const g2 = gazeAt(fi + k * 0.5), w = 4 - Math.abs(k); gx += g2[0] * w; gy += g2[1] * w }
+      void blocked
       const gl = Math.hypot(gx, gy); if (gl < 0.5) { gx = dx; gy = dy }
       const gn = Math.hypot(gx, gy) || 1
       return { x: px, y: py, dx: dx / l, dy: dy / l, gx: gx / gn, gy: gy / gn, i }
